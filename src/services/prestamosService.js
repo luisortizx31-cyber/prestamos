@@ -12,6 +12,7 @@ import {
 import { db } from '../config/firebase'
 import { calcularMontos, generarCronograma } from '../utils/calcularCronograma'
 import { ESTADO_SOLICITUD } from '../models/prestamo'
+import { numeracionPrestamos } from './numeracionPrestamos'
 import { notificarMaestro } from './notificacionesPushService'
 
 /**
@@ -117,6 +118,8 @@ export async function crearPrestamoConCronograma(params) {
   })
 
   await batch.commit()
+  // No revertir un préstamo ya creado si la asignación temporalmente falla.
+  try{await numeracionPrestamos('asignar',{prestamoId:prestamoRef.id})}catch(e){console.warn('Numeración pendiente:',e.message)}
 
   // Aviso push al Maestro: solo tiene sentido si de verdad queda una
   // solicitud pendiente de su aprobacion (si el propio Maestro se

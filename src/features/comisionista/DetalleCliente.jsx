@@ -1,3 +1,4 @@
+import { numeroVisible, numeracionPrestamos } from '../../services/numeracionPrestamos'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { doc, getDoc, collection, query, where, onSnapshot, updateDoc } from 'firebase/firestore'
@@ -71,6 +72,8 @@ export default function DetalleCliente() {
         setCliente({ id: snapCliente.id, ...snapCliente.data() })
       }
       setPrestamos(listaPrestamos)
+      // Recuperar números pendientes de préstamos creados tras inicializar el contador.
+      for(const p of listaPrestamos.filter(p=>!p.numeroPrestamo&&(esMaestro||p.comisionistaId===usuarioAuth?.uid))){try{const r=await numeracionPrestamos('asignar',{prestamoId:p.id});setPrestamos(prev=>prev.map(x=>x.id===p.id?{...x,numeroPrestamo:r.numero}:x))}catch{break}}
 
       const nuevoEstado = await recalcularEstadoCliente(
         clienteId,
@@ -354,7 +357,7 @@ export default function DetalleCliente() {
                     onClick={() => setPrestamoExpandido(expandido ? null : p.id)}
                     aria-expanded={expandido} className="w-full p-4 text-left active:bg-paper transition-colors"
                   >
-                    <CabeceraFinanciera prestamo={p} datos={cronogramas[p.id]} hoy={diaActual} expandido={expandido}/>
+                    <CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={diaActual} expandido={expandido}/>
                   </button>
 
                   {/* Cuotas expandidas en tiempo real */}
@@ -924,7 +927,7 @@ function ResumenFinanciero({prestamos,cronogramas,hoy}){
     {listo&&total('nVencidas')>0&&<div className="rounded-xl border border-danger/30 bg-danger-soft p-3 text-danger"><p className="text-xs font-bold">⚠ Cuotas vencidas · {total('nVencidas')}</p><p className="money text-xl font-extrabold">{moneda(total('vencido'))}</p></div>}
   </div>
 }
-function CabeceraFinanciera({prestamo:p,datos,hoy,expandido}){
+function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
   const r=calcularResumenCuotas(p,datos,hoy)
   const aprobado=solicitudEstaAprobada(p)
   const cancelado=p.totalCuotas>0&&(r?r.pagadas:p.cuotasPagadas)>=p.totalCuotas
@@ -934,13 +937,13 @@ function CabeceraFinanciera({prestamo:p,datos,hoy,expandido}){
   const total=Number(p.totalCuotas||0)
   const progreso=total?Math.min(100,Math.round(pagadas/total*100)):0
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[10px] font-bold uppercase tracking-wide text-ink-soft">Préstamo · {p.id.slice(-8).toUpperCase()}</span><span className={'rounded-full px-2.5 py-1 text-xs font-semibold '+estilo}>{estado}</span></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[10px] font-bold uppercase tracking-wide text-ink-soft">Préstamo {numeroVisible(p)}</span><span className={'rounded-full px-2.5 py-1 text-xs font-semibold '+estilo}>{estado}</span></div>
     <div><p className="money text-2xl font-extrabold text-ink">{moneda(Number(p.montoPrestado||0))}</p><p className="text-xs text-ink-soft">Inicio: {fechaCorta(p.fechaInicio)} · {TIPO_CUOTA_LABELS[p.tipoCuota]||''}</p><p className="text-xs text-ink-soft">{p.tasaInteres}% interés · {total} cuotas</p></div>
     {aprobado&&!p.renovado&&<div className="grid grid-cols-2 gap-2 rounded-xl bg-paper p-3"><div><p className="text-xs text-ink-soft">Pagado confirmado</p><p className="money font-bold text-success">{r?moneda(r.pagado):'—'}</p></div><div><p className="text-xs text-ink-soft">Pendiente de cobro</p><p className={'money font-bold '+(r?.nVencidas?'text-danger':'text-brand')}>{r?moneda(r.saldo):'—'}</p></div>{r?.revision>0&&<p className="col-span-2 text-xs text-gold">Por verificar: {moneda(r.revision)}</p>}{r?.nVencidas>0&&<p className="col-span-2 text-xs font-semibold text-danger">{r.nVencidas} vencida(s) · hasta {r.atraso} días de atraso</p>}{r?.proxima&&<p className="col-span-2 text-xs text-ink-soft">Próximo vencimiento: {fechaCorta(r.proxima)}</p>}</div>}
     <div className="space-y-1"><div className="flex justify-between text-xs text-ink-soft"><span>{pagadas} de {total} cuotas pagadas</span><span>{progreso}%</span></div><div className="h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand" style={{width:progreso+'%'}}/></div></div>
     <p className="text-xs text-ink-soft">Capital: {moneda(Number(p.montoPrestado||0))} · Interés: {p.montoInteres!=null?moneda(Number(p.montoInteres)):'—'} · Seguro: {moneda(Number(p.montoSeguro||0))}</p>
-    {p.renovado&&p.prestamoRenovacionId&&<p className="text-xs text-ink-soft">Renovado en préstamo {p.prestamoRenovacionId.slice(-8).toUpperCase()}</p>}
-    {p.renuevaDe&&<p className="text-xs text-ink-soft">Renovación de {String(p.renuevaDe).slice(-8).toUpperCase()}</p>}
+    {p.renovado&&p.prestamoRenovacionId&&<p className="text-xs text-ink-soft">Renovado en préstamo {numeroVisible(prestamos.find(x=>x.id===p.prestamoRenovacionId))}</p>}
+    {p.prestamoOrigenId&&<p className="text-xs text-ink-soft">Renovación de {numeroVisible(prestamos.find(x=>x.id===p.prestamoOrigenId))}</p>}
     <div className="rounded-xl bg-brand-soft py-2.5 text-center text-sm font-bold text-brand">{expandido?'Ocultar cronograma ⌃':'Ver cronograma ⌄'}</div>
   </div>
 }

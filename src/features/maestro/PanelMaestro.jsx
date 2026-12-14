@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { BuscarNumeroPrestamo } from '../shared/BuscarNumeroPrestamo'
 import { Link } from 'react-router-dom'
 import { AvatarBusqueda } from '../shared/AvatarBusqueda'
 import { VisorFoto } from '../shared/VisorFoto'
@@ -282,7 +283,8 @@ export default function PanelMaestro() {
             <h1 className="relative mt-1 text-2xl font-extrabold leading-tight">Préstamos Jhairo</h1>
             <p className="relative mt-1 text-sm text-white/80">¿Qué quieres hacer hoy?</p>
           </div>
-          <div className="relative -mt-10"><BuscadorGlobalClientes maestroId={usuarioAuth?.uid} /></div>
+          <div className="relative -mt-10"><BuscadorGlobalClientes maestroId={usuarioAuth?.uid} />
+          <BuscarNumeroPrestamo/></div>
           <CentroVencimientos maestroId={usuarioAuth?.uid} resumen onAbrir={()=>setTabActiva('vencimientos')} />
           <div className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <p className="text-xs font-bold text-ink-soft uppercase">Operaciones por revisar</p>

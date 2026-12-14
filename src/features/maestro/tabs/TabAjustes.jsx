@@ -1,3 +1,4 @@
+import { numeracionPrestamos } from '../../../services/numeracionPrestamos'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { limpiarTodoElSistema } from '../../../services/resetService'
@@ -13,6 +14,9 @@ const PALABRA_CONFIRMACION = 'BORRAR'
 
 export default function TabAjustes() {
   const { usuarioAuth } = useAuth()
+  const [numerando,setNumerando]=useState(false)
+  const [resultadoNumeracion,setResultadoNumeracion]=useState('')
+  async function numerar(){setNumerando(true);setResultadoNumeracion('');try{const r=await numeracionPrestamos('migrar');setResultadoNumeracion(r.asignados+' préstamos numerados. '+(r.restantes?'Quedan '+r.restantes+'; pulsa continuar.':'Numeración completada.'))}catch(e){setResultadoNumeracion(e.message)}finally{setNumerando(false)}}
   const [palabra, setPalabra] = useState('')
   const [estado, setEstado] = useState('idle') // idle | cargando | ok | error
   const [error, setError] = useState(null)
@@ -64,6 +68,7 @@ export default function TabAjustes() {
         </p>
       </div>
 
+      <section className="rounded-2xl border border-line bg-surface p-4 space-y-3"><h3 className="font-bold">Numeración de préstamos</h3><p className="text-xs text-ink-soft">Asigna números permanentes a los préstamos antiguos, sin modificar cuotas ni pagos. Se procesa un máximo de 100 por operación.</p><button type="button" disabled={numerando} onClick={numerar} className="w-full rounded-lg bg-brand py-3 text-sm font-bold text-white disabled:opacity-50">{numerando?'Numerando…':'Numerar préstamos / continuar'}</button>{resultadoNumeracion&&<p role="status" className="text-sm text-ink-soft">{resultadoNumeracion}</p>}</section>
       {/* Mi cuenta */}
       <div className="flex items-center justify-between rounded-2xl border border-line bg-surface p-5">
         <div>
