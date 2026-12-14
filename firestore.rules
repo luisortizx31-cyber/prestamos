@@ -87,8 +87,10 @@ service cloud.firestore {
     // /usuarios
     // ---------------------------------------------------------------
     match /usuarios/{uid}/recordatorios/{clienteId} {
-      allow read: if esMaestro() && request.auth.uid == uid;
-      allow create, update: if esMaestro() && request.auth.uid == uid;
+      allow list: if estaAutenticado() && request.auth.uid == uid && (esMaestro() || esComisionista());
+      allow get, create, update: if estaAutenticado() && request.auth.uid == uid &&
+        (esMaestro() || (esComisionista() &&
+          get(/databases/$(database)/documents/clientes/$(clienteId)).data.comisionistaId == uid));
       allow delete: if false;
     }
 

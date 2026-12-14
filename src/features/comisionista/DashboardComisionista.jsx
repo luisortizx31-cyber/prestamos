@@ -8,6 +8,7 @@ import { EtiquetaEstadoCliente } from '../shared/EtiquetaEstadoCliente'
 import { construirLinkWhatsapp } from '../../utils/whatsapp'
 import { WhatsappIcon } from '../shared/WhatsappIcon'
 import RegistroCliente from './RegistroCliente'
+import CentroVencimientos from '../maestro/CentroVencimientos'
 import {
   solicitudEstaAprobada,
   ESTADO_CLIENTE_LABELS,
@@ -17,6 +18,7 @@ import {
 
 export default function DashboardComisionista() {
   const { usuarioAuth, perfil } = useAuth()
+  const [pantalla,setPantalla]=useState('inicio')
   const [clientes, setClientes] = useState([])
   const [busqueda, setBusqueda] = useState('')
   const [totalPrestado, setTotalPrestado] = useState(0)
@@ -106,6 +108,32 @@ export default function DashboardComisionista() {
       </header>
 
       <main className="mx-auto max-w-2xl px-4 py-6">
+        {pantalla !== 'inicio' && <button type="button" onClick={()=>setPantalla('inicio')} className="mb-4 rounded-lg border border-line px-3 py-2 text-sm text-ink-soft">🏠 Volver al inicio</button>}
+        {pantalla==='inicio' && <>
+          <div className="relative mb-4 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] p-6 text-white shadow-lg">
+            <p className="text-xs font-bold uppercase tracking-widest text-white/70">Usuario comisionista</p>
+            <h2 className="mt-1 text-2xl font-extrabold">Préstamos Jhairo</h2>
+            <p className="mt-1 text-sm text-white/80">{perfil?.nombre} · Mi cartera</p>
+          </div>
+          <div className="mb-4 rounded-2xl border border-line bg-surface p-3 shadow-sm">
+            <label className="text-xs font-bold text-ink-soft">Buscar en mi cartera</label>
+            <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="DNI, nombre o celular" className="mt-2 w-full rounded-xl border border-line bg-paper p-3 text-sm"/>
+            {busqueda.trim().length>=2&&<div className="mt-2 divide-y divide-line">{clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>String(v??'').toLowerCase().includes(busqueda.trim().toLowerCase()))).slice(0,8).map(c=><Link key={c.id} to={'/clientes/'+c.id} className="block py-2 text-sm font-semibold text-brand">{c.nombre} ›</Link>)}<button type="button" onClick={()=>{setVista('todos');setPantalla('clientes')}} className="py-2 text-xs font-semibold text-brand">Ver todos los resultados</button></div>}
+          </div>
+          <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera resumen onAbrir={()=>setPantalla('vencimientos')}/>
+          {!cargando&&<div className="mb-4 rounded-2xl border border-line bg-surface p-4"><p className="text-xs text-ink-soft">Monto total prestado</p><p className="money text-xl font-extrabold text-brand">S/ {totalPrestado.toFixed(2)}</p></div>}
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              ['👥','Mis clientes',()=>{setVista('todos');setBusqueda('');setPantalla('clientes')}],
+              ['➕','Nuevo cliente',()=>setModalNuevoCliente(true)],
+              ['📝','Solicitudes ('+clientesConPendiente.size+')',()=>{setBusqueda('');setVista('pendientes');setPantalla('clientes')}],
+            ].map(([icon,label,accion])=><button key={label} type="button" onClick={accion} className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm"><span className="text-2xl">{icon}</span><span className="text-sm font-bold">{label}</span></button>)}
+            <Link to="/checklist-dia" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">📋</span><span className="text-sm font-bold">Cobros del día</span></Link>
+            <Link to="/cambiar-pin" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">⚙️</span><span className="text-sm font-bold">Cambiar PIN</span></Link>
+          </div>
+        </>}
+        {pantalla==='vencimientos' && <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera />}
+        {pantalla==='clientes' && <>
         <Link
           to="/checklist-dia"
           className="mb-5 flex items-center justify-between rounded-2xl bg-brand p-4 text-white active:scale-[0.99] transition-transform"
@@ -162,7 +190,7 @@ export default function DashboardComisionista() {
               type="search"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar por nombre o DNI…"
+              placeholder="Buscar por nombre, DNI o celular…"
               className="mb-3 w-full rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-soft/60 outline-none focus-visible:border-brand"
             />
 
@@ -204,7 +232,7 @@ export default function DashboardComisionista() {
             if (filtroEstado && c.estado !== filtroEstado) return false
             const q = busqueda.trim().toLowerCase()
             if (!q) return true
-            return c.nombre?.toLowerCase().includes(q) || c.dni?.includes(q)
+            return [c.nombre,c.dni,c.telefono].some(v=>String(v??'').toLowerCase().includes(q))
           })
 
           if (!cargando && (busqueda || filtroEstado) && clientesFiltrados.length === 0) {
@@ -290,6 +318,7 @@ export default function DashboardComisionista() {
             </>
           )
         })()}
+        </>}
       </main>
 
       {modalNuevoCliente && (

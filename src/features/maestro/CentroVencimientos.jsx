@@ -21,7 +21,7 @@ const dia = v => {
 const diasEntre = (a,b) => Math.round((Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000)
 const grupo = d => d>30?'grave':d>7?'medio':d>0?'leve':d===0?'hoy':d>=-3?'proximas':null
 const fecha = s => s.split('-').reverse().join('/')
-export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) {
+export default function CentroVencimientos({maestroId, resumen=false, onAbrir, soloCartera=false}) {
   const [fuentes,setFuentes]=useState({})
   const [errores,setErrores]=useState({})
   const [intento,setIntento]=useState(0)
@@ -76,10 +76,10 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
   useEffect(()=>{
     if(!maestroId)return
     const fuentesConsulta={
-      clientes:collection(db,'clientes'),
-      usuarios:query(collection(db,'usuarios'),where('role','==','collector')),
-      prestamos:collection(db,'prestamos'),
-      cuotas:query(collectionGroup(db,'cuotas'),where('estado','==',ESTADO_CUOTA.PENDIENTE))
+      clientes:soloCartera?query(collection(db,'clientes'),where('comisionistaId','==',maestroId)):collection(db,'clientes'),
+      ...(!soloCartera?{usuarios:query(collection(db,'usuarios'),where('role','==','collector'))}:{}),
+      prestamos:soloCartera?query(collection(db,'prestamos'),where('comisionistaId','==',maestroId)):collection(db,'prestamos'),
+      cuotas:query(collectionGroup(db,'cuotas'),where('estado','==',ESTADO_CUOTA.PENDIENTE),...(soloCartera?[where('comisionistaId','==',maestroId)]:[]))
     }
     let activo=true
     const cancelaciones=Object.entries(fuentesConsulta).map(([k,q])=>onSnapshot(q,snap=>{
@@ -88,32 +88,32 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
       setErrores(prev=>({...prev,[k]:false}))
     },()=>{if(activo)setErrores(prev=>({...prev,[k]:true}))}))
     return ()=>{activo=false;cancelaciones.forEach(fn=>fn())}
-  },[maestroId,intento])
-  const listo=['clientes','usuarios','prestamos','cuotas'].every(k=>Array.isArray(fuentes[k]))
+  },[maestroId,intento,soloCartera])
+  const listo=(soloCartera?['clientes','prestamos','cuotas']:['clientes','usuarios','prestamos','cuotas']).every(k=>Array.isArray(fuentes[k]))
   const error=Object.values(errores).some(Boolean)
   const filas=useMemo(()=>{
     if(!listo)return []
     const clientes=new Map(fuentes.clientes.map(c=>[c.id,c]))
     const prestamos=new Map(fuentes.prestamos.filter(p=>solicitudEstaAprobada(p)&&!p.renovado&&!(p.totalCuotas>0&&p.cuotasPagadas>=p.totalCuotas)).map(p=>[p.id,p]))
-    const usuarios=new Map(fuentes.usuarios.map(u=>[u.id,u.nombre]))
+    const usuarios=new Map((fuentes.usuarios||[]).map(u=>[u.id,u.nombre]))
     const mapa=new Map()
     for(const c of fuentes.cuotas){
       const p=prestamos.get(c.prestamoPadre),cl=p&&clientes.get(p.clienteId)
-      if(!cl || (filtro&&cl.comisionistaId!==filtro) || c.recalendarizacionPendiente)continue
+      if(!cl || (soloCartera&&(cl.comisionistaId!==maestroId||p.comisionistaId!==maestroId||c.comisionistaId!==maestroId)) || (filtro&&cl.comisionistaId!==filtro) || c.recalendarizacionPendiente)continue
       const f=dia(c.fechaVencimiento)
       if(!f)continue
       const atraso=diasEntre(hoy,f),g=grupo(atraso)
       const saldo=Math.round((Number(c.monto||0)-Number(c.montoPagado||0))*100)/100
       if(!g||!Number.isFinite(saldo)||saldo<=0)continue
       const key=cl.id+'|'+g
-      if(!mapa.has(key))mapa.set(key,{id:cl.id,g,nombre:cl.nombre||'Sin nombre',dni:cl.dni,telefono:cl.telefono,comisionista:cl.comisionistaId===maestroId?'Mi cartera (Maestro)':usuarios.get(cl.comisionistaId)||'Sin identificar',cuotas:[],saldo:0,atraso})
+      if(!mapa.has(key))mapa.set(key,{id:cl.id,g,nombre:cl.nombre||'Sin nombre',dni:cl.dni,telefono:cl.telefono,comisionista:cl.comisionistaId===maestroId?(soloCartera?'Mi cartera':'Mi cartera (Maestro)'):usuarios.get(cl.comisionistaId)||'Sin identificar',cuotas:[],saldo:0,atraso})
       const item=mapa.get(key)
       item.cuotas.push({fecha:f,saldo,atraso,id:c.id,prestamo:p.id})
       item.saldo+=saldo
       item.atraso=Math.max(item.atraso,atraso)
     }
     return [...mapa.values()].sort((a,b)=>b.atraso-a.atraso||a.nombre.localeCompare(b.nombre,'es'))
-  },[fuentes,listo,hoy,filtro,maestroId])
+  },[fuentes,listo,hoy,filtro,maestroId,soloCartera])
   const normalizar = v => String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
   const termino=normalizar(busqueda)
   const visibles=filas.filter(f=>f.g===vista && (filtroContacto==='todos'||(estadoContactos==='listo'&&(filtroContacto==='enviados'?contactadoHoy(f):!contactadoHoy(f)))) && (!termino || [f.nombre,f.dni,f.telefono,f.comisionista].some(v=>normalizar(v).includes(termino)))).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
@@ -143,8 +143,8 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
     <button type="button" onClick={onAbrir} className="w-full rounded-xl bg-brand py-3 text-sm font-bold text-white">Gestionar vencimientos ›</button>
   </section>
   return <section className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-3">
-    <div className="flex items-center justify-between gap-2"><div><h2 className="font-extrabold text-ink">Centro de vencimientos</h2><p className="text-xs text-ink-soft">Cartera general · {fecha(hoy)}</p></div><span className="text-2xl">📅</span></div>
-    <label className="block text-xs font-semibold text-ink-soft">Comisionista<select value={filtro} onChange={e=>{setFiltro(e.target.value);setLimite(15);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-2.5 text-sm text-ink"><option value="">Todos los comisionistas</option><option value={maestroId}>Mi cartera (Maestro)</option>{(fuentes.usuarios||[]).map(u=><option key={u.id} value={u.id}>{u.nombre||'Sin nombre'}</option>)}</select></label>
+    <div className="flex items-center justify-between gap-2"><div><h2 className="font-extrabold text-ink">Centro de vencimientos</h2><p className="text-xs text-ink-soft">{soloCartera?'Mi cartera':'Cartera general'} · {fecha(hoy)}</p></div><span className="text-2xl">📅</span></div>
+    {!soloCartera&&<label className="block text-xs font-semibold text-ink-soft">Comisionista<select value={filtro} onChange={e=>{setFiltro(e.target.value);setLimite(15);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-2.5 text-sm text-ink"><option value="">Todos los comisionistas</option><option value={maestroId}>Mi cartera (Maestro)</option>{(fuentes.usuarios||[]).map(u=><option key={u.id} value={u.id}>{u.nombre||'Sin nombre'}</option>)}</select></label>}
     {error ? <div role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">No se pudo verificar toda la cartera. <button type="button" className="underline" onClick={()=>{setFuentes({});setErrores({});setIntento(n=>n+1)}}>Reintentar</button></div> : !listo ? <p className="text-sm text-ink-soft">Consultando cronogramas…</p> : <>
       <div className="rounded-xl bg-brand p-4 text-white"><p className="text-xs uppercase tracking-wide text-white/80">Saldo vencido</p><p className="money text-2xl font-extrabold">{soles(saldoVencido)}</p><p className="text-xs">{cantidadVencidos} clientes únicos</p></div>
       <div className="divide-y divide-line rounded-xl border border-line">{GRUPOS.map(g=>{const items=filas.filter(f=>f.g===g.id);return <button type="button" key={g.id} aria-pressed={vista===g.id} onClick={()=>{setVista(g.id);setLimite(15);setMensaje(null);setExpandido(null)}} className={'flex w-full items-center gap-2 px-3 py-3 text-left '+(vista===g.id?'bg-brand-soft':'bg-surface')}><span className={'h-3 w-3 shrink-0 rounded-full '+g.tono.split(' ')[0]}/><span className="min-w-0 flex-1 text-sm font-semibold text-ink">{g.label}</span><span className="text-right"><span className="block text-sm font-bold text-ink">{items.length}</span><span className="money text-[10px] text-ink-soft">{soles(items.reduce((s,f)=>s+f.saldo,0))}</span></span><span className="text-ink-soft">›</span></button>})}</div>
