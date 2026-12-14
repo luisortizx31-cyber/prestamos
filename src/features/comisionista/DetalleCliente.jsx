@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import { doc, getDoc, collection, query, where, onSnapshot } from 'firebase/firestore'
 import { db, storage } from '../../config/firebase'
 import { ref, list, getDownloadURL, uploadBytes } from 'firebase/storage'
@@ -183,6 +183,7 @@ export default function DetalleCliente() {
               {cliente.fotoUrl ? <img src={cliente.fotoUrl} alt={cliente.nombre} className="h-full w-full object-cover" /> : <span className="text-3xl font-extrabold text-ink-soft">{(cliente.nombre || '?').trim().charAt(0).toUpperCase()}</span>}
             </div>
             <h1 className="mt-2 break-words text-xl font-extrabold text-ink">{cliente.nombre}</h1>
+            {esMaestro && <ComisionistaAsignado key={cliente.comisionistaId || 'sin-asignar'} comisionistaId={cliente.comisionistaId} maestroId={usuarioAuth?.uid} />}
             <div className="mt-2"><EtiquetaEstadoCliente estado={cliente.estado} /></div>
           </div>
         </section>
@@ -838,4 +839,27 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
     </div>}
     {ver && <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-black/90 p-4" role="dialog" aria-label={ver.nombre}><button type="button" onClick={()=>setVer(null)} className="self-end rounded-lg bg-white px-4 py-2 text-sm text-black">Cerrar ✕</button><img src={ver.url} alt={ver.nombre} className="max-h-[80vh] max-w-full object-contain"/></div>}
   </section>
+}
+
+
+// Identificación de la cartera actual, visible únicamente en el Maestro.
+function ComisionistaAsignado({ comisionistaId, maestroId }) {
+  const [perfil, setPerfil] = useState(null)
+  const [estado, setEstado] = useState('cargando')
+  useEffect(() => {
+    if (!comisionistaId || comisionistaId === maestroId) return
+    return onSnapshot(doc(db, 'usuarios', comisionistaId), snap => {
+      const datos = snap.exists() ? snap.data() : null
+      setPerfil(datos?.role === 'collector' ? {nombre: datos.nombre, activo: datos.activo} : null)
+      setEstado('listo')
+    }, () => { setPerfil(null); setEstado('error') })
+  }, [comisionistaId, maestroId])
+  return <div className="mt-3 w-full max-w-sm rounded-xl border border-brand/20 bg-brand-soft px-3 py-2.5">
+    <p className="text-[10px] font-bold uppercase tracking-widest text-brand">Comisionista asignado</p>
+    {!comisionistaId ? <p className="mt-1 text-sm font-semibold text-ink">Sin asignar</p>
+      : comisionistaId === maestroId ? <p className="mt-1 text-sm font-semibold text-brand">Mi cartera (Maestro)</p>
+      : estado === 'cargando' ? <p className="mt-1 text-sm text-ink-soft">Cargando…</p>
+      : perfil ? <><Link to={'/comisionistas/'+comisionistaId} className="mt-1 block break-words text-sm font-bold text-brand underline decoration-dotted">{perfil.nombre || 'Comisionista sin nombre'} ›</Link>{perfil.activo === false && <p className="text-xs text-danger">Inactivo</p>}</>
+      : <p className="mt-1 text-sm text-ink-soft">{estado === 'error' ? 'No se pudo consultar el comisionista' : 'Comisionista no encontrado'}</p>}
+  </div>
 }
