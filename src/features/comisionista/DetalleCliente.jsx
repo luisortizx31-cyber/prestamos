@@ -91,13 +91,26 @@ export default function DetalleCliente() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clienteId, esMaestro, usuarioAuth])
 
-  // Auto-expande un préstamo vigente cuando carga la data (si hay dos,
-  // alcanza con abrir el primero — el comisionista puede desplegar el
-  // otro a mano).
-  useEffect(() => {
-    const [vigente] = obtenerPrestamosVigentes(prestamos)
-    if (vigente) setPrestamoExpandido(vigente.id)
-  }, [prestamos])
+  const [cronogramas,setCronogramas]=useState({})
+  const [diaActual,setDiaActual]=useState(()=>diaFinanciero(new Date()))
+  const idsPrestamos=prestamos.map(p=>p.id).sort().join(',')
+  useEffect(()=>{
+    const timer=setInterval(()=>setDiaActual(diaFinanciero(new Date())),60000)
+    return ()=>clearInterval(timer)
+  },[])
+  useEffect(()=>{
+    setCronogramas({})
+    if(!idsPrestamos||!usuarioAuth?.uid)return
+    let activo=true
+    const cancelar=idsPrestamos.split(',').map(id=>{
+      const base=collection(db,'prestamos',id,'cuotas')
+      return onSnapshot(esMaestro?query(base):query(base,where('comisionistaId','==',usuarioAuth.uid)),snap=>{
+        if(activo)setCronogramas(prev=>({...prev,[id]:{cuotas:snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.numero-b.numero)}}))
+      },()=>{if(activo)setCronogramas(prev=>({...prev,[id]:{error:true}}))})
+    })
+    return ()=>{activo=false;cancelar.forEach(fn=>fn())}
+  },[idsPrestamos,esMaestro,usuarioAuth?.uid,clienteId])
+  useEffect(()=>setPrestamoExpandido(null),[clienteId])
 
   if (cargando) return <Cargando />
 
@@ -227,9 +240,10 @@ export default function DetalleCliente() {
         <DocumentosCliente key={clienteId} cliente={cliente} editable={esPropietario || esMaestro} onGuardado={urls => setCliente(prev => ({...prev,...urls}))} />
 
         <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-4">
+        <ResumenFinanciero prestamos={prestamosActivos.filter(solicitudEstaAprobada)} cronogramas={cronogramas} hoy={diaActual}/>
         {/* Cabecera de préstamos */}
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-ink">Prestamos ({prestamos.length})</h2>
+          <h2 className="text-sm font-semibold text-ink">Préstamos ({prestamos.length})</h2>
           {esPropietario && puedeAgregarNuevo && (
             <button
               type="button"
@@ -333,74 +347,22 @@ export default function DetalleCliente() {
                 <div
                   className={`rounded-2xl border overflow-hidden transition-all ${
                     expandido ? 'border-brand/30 ring-1 ring-brand/10' : 'border-line'
-                  } ${index % 2 === 0 ? 'bg-surface' : 'bg-brand-soft'}`}
+                  } bg-surface`}
                 >
                   {/* Header del préstamo: toca para expandir/colapsar */}
                   <button
                     onClick={() => setPrestamoExpandido(expandido ? null : p.id)}
-                    className="w-full p-4 text-left active:bg-paper transition-colors"
+                    aria-expanded={expandido} className="w-full p-4 text-left active:bg-paper transition-colors"
                   >
-                    <div className="flex items-start justify-between mb-3">
-                      <div>
-                        <p className="money text-xl font-bold text-ink">
-                          S/ {(p.montoPrestado || 0).toFixed(2)}
-                        </p>
-                        <p className="text-xs text-ink-soft mt-0.5">
-                          {TIPO_CUOTA_LABELS[p.tipoCuota]} · {p.tasaInteres}% interes
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`text-xs font-medium px-2.5 py-1 rounded-full ${
-                            p.estadoSolicitud === ESTADO_SOLICITUD.PENDIENTE
-                              ? 'bg-gold-soft text-gold'
-                              : p.estadoSolicitud === ESTADO_SOLICITUD.RECHAZADO
-                              ? 'bg-danger-soft text-danger'
-                              : p.renovado
-                              ? 'bg-line text-ink-soft'
-                              : pagadas === total && total > 0
-                              ? 'bg-success-soft text-success'
-                              : 'bg-warning-soft text-warning'
-                          }`}
-                        >
-                          {p.estadoSolicitud === ESTADO_SOLICITUD.PENDIENTE
-                            ? 'Pendiente'
-                            : p.estadoSolicitud === ESTADO_SOLICITUD.RECHAZADO
-                            ? 'Rechazado'
-                            : p.renovado
-                            ? 'Renovado'
-                            : pagadas === total && total > 0
-                            ? 'Cancelado'
-                            : 'Activo'}
-                        </span>
-                        <span className="text-xs text-ink-soft">{expandido ? '▲' : '▼'}</span>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs text-ink-soft">
-                        <span>{pagadas}/{total} cuotas pagadas</span>
-                        <span>{progreso}%</span>
-                      </div>
-                      <div className="h-2 w-full rounded-full bg-line overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-brand transition-all"
-                          style={{ width: `${progreso}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {p.montoSeguro > 0 && (
-                      <p className="mt-2 text-xs text-ink-soft">
-                        Seguro: <span className="money">S/ {p.montoSeguro.toFixed(2)}</span>
-                      </p>
-                    )}
+                    <CabeceraFinanciera prestamo={p} datos={cronogramas[p.id]} hoy={diaActual} expandido={expandido}/>
                   </button>
 
                   {/* Cuotas expandidas en tiempo real */}
                   {expandido && (
                     <CuotasInline
                       prestamo={p}
+                      datos={cronogramas[p.id]}
+                      hoy={diaActual}
                       comisionistaId={usuarioAuth?.uid}
                       esMaestro={esMaestro}
                       esPropietario={esPropietario}
@@ -506,36 +468,10 @@ export default function DetalleCliente() {
 }
 
 // Cuotas en tiempo real dentro de la tarjeta del préstamo
-function CuotasInline({ prestamo, comisionistaId, esMaestro, esPropietario, onCobrar, onRecalendarizar }) {
-  const [cuotas, setCuotas] = useState([])
-  const [cargando, setCargando] = useState(true)
-  const [error, setError] = useState(null)
-
-  useEffect(() => {
-    const ref = collection(db, 'prestamos', prestamo.id, 'cuotas')
-    const q = esMaestro
-      ? query(ref)
-      : query(ref, where('comisionistaId', '==', comisionistaId))
-
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        setCuotas(
-          snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => a.numero - b.numero)
-        )
-        setCargando(false)
-      },
-      (err) => {
-        console.error('[CuotasInline]', err)
-        setError('No se pudieron cargar las cuotas.')
-        setCargando(false)
-      }
-    )
-    return () => unsub()
-  }, [prestamo.id, comisionistaId, esMaestro])
-
+function CuotasInline({ prestamo, datos, hoy, esMaestro, esPropietario, onCobrar, onRecalendarizar }) {
+  const cuotas=datos?.cuotas||[]
+  const cargando=!datos
+  const error=datos?.error?'No se pudieron cargar las cuotas.':null
   if (cargando) {
     return (
       <div className="border-t border-line px-4 py-3 text-sm text-ink-soft">
@@ -599,7 +535,9 @@ function CuotasInline({ prestamo, comisionistaId, esMaestro, esPropietario, onCo
           // aunque la fecha haya pasado — solo le falta la diferencia
           // (ver clienteEstadoService.js y ModalCobro.jsx).
           const tieneAbono = esPendiente && cuota.montoPagado > 0
-          const vencida = esPendiente && fechaVenc < new Date() && !tieneAbono
+          const fechaDia=diaFinanciero(cuota.fechaVencimiento)
+          const vencida = esPendiente && fechaDia && fechaDia < hoy
+          const venceHoy = esPendiente && fechaDia === hoy
           // Mientras esta "por_verificar", lo que corresponde mostrar es
           // el abono que efectivamente se registro ahora (puede ser
           // parcial), no el monto completo de la cuota.
@@ -612,7 +550,7 @@ function CuotasInline({ prestamo, comisionistaId, esMaestro, esPropietario, onCo
           return (
             <li
               key={cuota.id}
-              className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 ${
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-3 ${
                 pagada
                   ? 'bg-success-soft'
                   : porVerificar
@@ -624,7 +562,7 @@ function CuotasInline({ prestamo, comisionistaId, esMaestro, esPropietario, onCo
                   : 'bg-paper'
               }`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1 basis-3/5">
                 <div
                   className={`shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
                     pagada
@@ -650,7 +588,9 @@ function CuotasInline({ prestamo, comisionistaId, esMaestro, esPropietario, onCo
                         : 'text-ink'
                     }`}
                   >
-                    {formatFecha(fechaVenc)}
+                    Cuota {cuota.numero} · {formatFecha(fechaVenc)}
+                    {pagada && <span className="ml-1 font-bold">· PAGADA</span>}
+                    {venceHoy && <span className="ml-1 font-bold text-gold">· VENCE HOY</span>}
                     {vencida && <span className="ml-1 font-bold">· VENCIDA</span>}
                     {porVerificar && <span className="ml-1">· EN REVISION</span>}
                     {cuota.recalendarizada && (
@@ -679,7 +619,7 @@ function CuotasInline({ prestamo, comisionistaId, esMaestro, esPropietario, onCo
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 w-full">
                 <span className="money text-sm font-semibold text-ink">
                   S/ {formatMonto(montoMostrar)}
                 </span>
@@ -694,7 +634,7 @@ function CuotasInline({ prestamo, comisionistaId, esMaestro, esPropietario, onCo
                         vencida ? 'bg-danger' : 'bg-brand'
                       }`}
                     >
-                      Cobrar
+                      Cobrar cuota
                     </button>
                   )}
                 {esLaActual &&
@@ -708,7 +648,7 @@ function CuotasInline({ prestamo, comisionistaId, esMaestro, esPropietario, onCo
                       title="El cliente paga solo el interes y todas las cuotas pendientes se corren un periodo"
                       className="rounded-lg border border-gold/40 bg-gold-soft px-2 py-1.5 text-xs font-semibold text-gold active:scale-95 transition-transform"
                     >
-                      ↻ Interés
+                      ↻ Pagar interés
                     </button>
                   )}
               </div>
@@ -929,5 +869,78 @@ function AlertaVencimientos({ prestamos, esMaestro, uid }) {
     <p className="mt-1 text-lg font-extrabold">{vencidas.length} cuota{vencidas.length===1?' vencida':'s vencidas'}</p>
     <p className="money mt-1 text-xl font-extrabold">S/ {monto.toFixed(2)}</p>
     <p className="mt-1 text-xs font-semibold">Vencimiento más antiguo: {formatFecha(vencidas[0].fecha)}</p>
+  </div>
+}
+
+function diaFinanciero(v){
+  if(!v)return null
+  if(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v
+  const d=v?.toDate?v.toDate():new Date(v)
+  return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'}).format(d):null
+}
+const moneda=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
+const fechaCorta=v=>diaFinanciero(v)?.split('-').reverse().join('/')||'—'
+function calcularResumenCuotas(p,datos,hoy){
+  if(!datos?.cuotas||datos.error)return null
+  const cuotas=datos.cuotas
+  if(cuotas.length!==Number(p.totalCuotas))return null
+  let pagado=0,saldo=0,revision=0,vencido=0,nVencidas=0,venceHoy=false,atraso=0,pagadas=0
+  const futuras=[]
+  for(const c of cuotas){
+    const monto=Number(c.monto)
+    if(!Number.isFinite(monto)||monto<0)return null
+    const abonado=c.estado===ESTADO_CUOTA.PAGADO?monto:Number(c.montoPagado||0)
+    if(!Number.isFinite(abonado)||abonado<0)return null
+    const confirmado=Math.min(monto,abonado)
+    const restante=Math.max(0,monto-confirmado)
+    const porVerificar=c.estado===ESTADO_CUOTA.POR_VERIFICAR?Math.min(restante,Math.max(0,Number(c.montoAbono??restante))):0
+    if(!Number.isFinite(porVerificar))return null
+    pagado+=confirmado;revision+=porVerificar;saldo+=restante-porVerificar
+    if(c.estado===ESTADO_CUOTA.PAGADO)pagadas++
+    const fecha=diaFinanciero(c.fechaVencimiento)
+    if(!fecha&&restante-porVerificar>0)return null
+    if(restante-porVerificar>0){
+      if(fecha<hoy){vencido+=restante-porVerificar;nVencidas++;atraso=Math.max(atraso,Math.round((Date.parse(hoy)-Date.parse(fecha))/86400000))}
+      else {futuras.push(fecha);if(fecha===hoy)venceHoy=true}
+    }
+  }
+  return {pagado,saldo,revision,vencido,nVencidas,venceHoy,atraso,pagadas,proxima:futuras.sort()[0]}
+}
+function ResumenFinanciero({prestamos,cronogramas,hoy}){
+  const datos=prestamos.map(p=>calcularResumenCuotas(p,cronogramas[p.id],hoy))
+  const listo=datos.every(Boolean)
+  const total=k=>datos.reduce((s,d)=>s+(d?.[k]||0),0)
+  return <div className="space-y-2">
+    <div className="rounded-2xl bg-brand p-4 text-white">
+      <p className="text-xs font-bold uppercase tracking-widest text-white/80">Saldo pendiente de cobro</p>
+      <p className="money mt-1 text-2xl font-extrabold">{listo?moneda(total('saldo')):'—'}</p>
+      <div className="mt-3 grid grid-cols-2 gap-2 border-t border-white/20 pt-3">
+        <div><p className="text-xs text-white/80">Préstamos activos</p><p className="text-lg font-bold">{prestamos.length}</p></div>
+        <div><p className="text-xs text-white/80">Pagado confirmado (activos)</p><p className="money text-lg font-bold">{listo?moneda(total('pagado')):'—'}</p></div>
+      </div>
+      {listo&&total('revision')>0&&<p className="mt-3 text-xs text-white/90">Cobros por verificar: {moneda(total('revision'))}</p>}
+      {!listo&&<p className="mt-2 text-xs text-white/80">Saldo no disponible hasta verificar todos los cronogramas.</p>}
+    </div>
+    {listo&&total('nVencidas')>0&&<div className="rounded-xl border border-danger/30 bg-danger-soft p-3 text-danger"><p className="text-xs font-bold">⚠ Cuotas vencidas · {total('nVencidas')}</p><p className="money text-xl font-extrabold">{moneda(total('vencido'))}</p></div>}
+  </div>
+}
+function CabeceraFinanciera({prestamo:p,datos,hoy,expandido}){
+  const r=calcularResumenCuotas(p,datos,hoy)
+  const aprobado=solicitudEstaAprobada(p)
+  const cancelado=p.totalCuotas>0&&(r?r.pagadas:p.cuotasPagadas)>=p.totalCuotas
+  const estado=p.renovado?'Renovado':p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO?'Rechazado':!aprobado?'Por aprobar':cancelado?'Cancelado':!r?'Sin verificar':r.nVencidas?'Vencido':r.venceHoy?'Vence hoy':r.revision>0?'Por verificar':'Al día'
+  const estilo=['Vencido','Rechazado'].includes(estado)?'bg-danger-soft text-danger':['Por aprobar','Vence hoy','Por verificar'].includes(estado)?'bg-gold-soft text-gold':['Al día','Cancelado'].includes(estado)?'bg-success-soft text-success':'bg-paper text-ink-soft'
+  const pagadas=r?r.pagadas:Number(p.cuotasPagadas||0)
+  const total=Number(p.totalCuotas||0)
+  const progreso=total?Math.min(100,Math.round(pagadas/total*100)):0
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[10px] font-bold uppercase tracking-wide text-ink-soft">Préstamo · {p.id.slice(-8).toUpperCase()}</span><span className={'rounded-full px-2.5 py-1 text-xs font-semibold '+estilo}>{estado}</span></div>
+    <div><p className="money text-2xl font-extrabold text-ink">{moneda(Number(p.montoPrestado||0))}</p><p className="text-xs text-ink-soft">Inicio: {fechaCorta(p.fechaInicio)} · {TIPO_CUOTA_LABELS[p.tipoCuota]||''}</p><p className="text-xs text-ink-soft">{p.tasaInteres}% interés · {total} cuotas</p></div>
+    {aprobado&&!p.renovado&&<div className="grid grid-cols-2 gap-2 rounded-xl bg-paper p-3"><div><p className="text-xs text-ink-soft">Pagado confirmado</p><p className="money font-bold text-success">{r?moneda(r.pagado):'—'}</p></div><div><p className="text-xs text-ink-soft">Pendiente de cobro</p><p className={'money font-bold '+(r?.nVencidas?'text-danger':'text-brand')}>{r?moneda(r.saldo):'—'}</p></div>{r?.revision>0&&<p className="col-span-2 text-xs text-gold">Por verificar: {moneda(r.revision)}</p>}{r?.nVencidas>0&&<p className="col-span-2 text-xs font-semibold text-danger">{r.nVencidas} vencida(s) · hasta {r.atraso} días de atraso</p>}{r?.proxima&&<p className="col-span-2 text-xs text-ink-soft">Próximo vencimiento: {fechaCorta(r.proxima)}</p>}</div>}
+    <div className="space-y-1"><div className="flex justify-between text-xs text-ink-soft"><span>{pagadas} de {total} cuotas pagadas</span><span>{progreso}%</span></div><div className="h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand" style={{width:progreso+'%'}}/></div></div>
+    <p className="text-xs text-ink-soft">Capital: {moneda(Number(p.montoPrestado||0))} · Interés: {p.montoInteres!=null?moneda(Number(p.montoInteres)):'—'} · Seguro: {moneda(Number(p.montoSeguro||0))}</p>
+    {p.renovado&&p.prestamoRenovacionId&&<p className="text-xs text-ink-soft">Renovado en préstamo {p.prestamoRenovacionId.slice(-8).toUpperCase()}</p>}
+    {p.renuevaDe&&<p className="text-xs text-ink-soft">Renovación de {String(p.renuevaDe).slice(-8).toUpperCase()}</p>}
+    <div className="rounded-xl bg-brand-soft py-2.5 text-center text-sm font-bold text-brand">{expandido?'Ocultar cronograma ⌃':'Ver cronograma ⌄'}</div>
   </div>
 }
