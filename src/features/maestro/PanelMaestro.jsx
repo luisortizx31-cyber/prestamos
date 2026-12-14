@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { collection, collectionGroup, query, where, onSnapshot } from 'firebase/firestore'
+import { collection, collectionGroup, query, where, onSnapshot, getDocs } from 'firebase/firestore'
 import { db } from '../../config/firebase'
 import { logout } from '../../services/authService'
 import { useAuth } from '../../context/AuthContext'
@@ -27,6 +27,79 @@ const TABS = [
   { id: 'reportes', label: 'Reportes y Caja', icon: '📊', Componente: TabReportesCaja },
   { id: 'ajustes', label: 'Ajustes', icon: '⚙️', Componente: TabAjustes },
 ]
+
+
+function normalizarBusqueda(valor) {
+  return String(valor ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+}
+
+function BuscadorGlobalClientes({ maestroId }) {
+  const [texto, setTexto] = useState('')
+  const [datos, setDatos] = useState(null)
+  const [error, setError] = useState(false)
+  const [intento, setIntento] = useState(0)
+  const [limite, setLimite] = useState(20)
+  const termino = normalizarBusqueda(texto)
+  const buscar = termino.length >= 2
+
+  // Una lectura por visita al inicio, únicamente al empezar a buscar.
+  useEffect(() => {
+    if (!buscar || datos || !maestroId) return
+    let vigente = true
+    Promise.all([
+      getDocs(collection(db, 'clientes')),
+      getDocs(query(collection(db, 'usuarios'), where('role', '==', 'collector'))),
+    ]).then(([clientes, usuarios]) => {
+      if (!vigente) return
+      const nombres = new Map(usuarios.docs.map(d => [d.id, d.data().nombre]))
+      setDatos(clientes.docs.map(d => {
+        const cl = d.data()
+        return { id: d.id, nombre: cl.nombre, dni: cl.dni, telefono: cl.telefono,
+          comisionista: cl.comisionistaId === maestroId ? 'Mi cartera (Maestro)' : nombres.get(cl.comisionistaId) || 'Comisionista no identificado' }
+      }))
+    }).catch(() => { if (vigente) setError(true) })
+    return () => { vigente = false }
+  }, [buscar, datos, maestroId, intento])
+
+  const digitos = termino.replace(/\D/g, '')
+  const numerico = /^[\d+\s().-]+$/.test(termino) && digitos.length >= 2
+  const resultados = buscar && datos ? datos.filter(cl =>
+    normalizarBusqueda(cl.nombre).includes(termino) ||
+    (numerico && [cl.dni, cl.telefono].some(v => String(v ?? '').replace(/\D/g, '').includes(digitos)))
+  ).sort((a,b) => String(a.nombre ?? '').localeCompare(String(b.nombre ?? ''), 'es')) : []
+
+  return (
+    <section className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
+      <label htmlFor="buscador-global-clientes" className="mb-2 block text-sm font-bold text-ink">Buscar cliente</label>
+      <div className="flex items-center gap-2 rounded-xl border border-line bg-paper px-3">
+        <span aria-hidden="true">🔍</span>
+        <input id="buscador-global-clientes" type="search" autoComplete="off" value={texto}
+          onChange={e => { setTexto(e.target.value); setLimite(20); if(error) {setError(false);setIntento(n=>n+1)} }}
+          placeholder="DNI, nombre o celular"
+          className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none" />
+        {texto && <button type="button" aria-label="Limpiar búsqueda" onClick={()=>{setTexto('');setLimite(20)}} className="text-ink-soft px-1">✕</button>}
+      </div>
+      {!buscar && <p className="mt-2 text-xs text-ink-soft">Busca en todos los comisionistas y en tu cartera.</p>}
+      {buscar && error && <div role="alert" className="mt-3 text-sm text-danger">No se pudo cargar la cartera. <button type="button" onClick={()=>{setError(false);setIntento(n=>n+1)}} className="underline">Reintentar</button></div>}
+      {buscar && !error && !datos && <p role="status" className="mt-3 text-sm text-ink-soft">Buscando clientes…</p>}
+      {buscar && datos && !error && <>
+        <p role="status" className="mt-3 text-xs text-ink-soft">{resultados.length} resultado(s)</p>
+        <div className="mt-2 divide-y divide-line">
+          {resultados.slice(0,limite).map(cl => <Link key={cl.id} to={'/clientes/'+cl.id} className="flex items-center justify-between gap-2 py-3">
+            <div className="min-w-0">
+              <p className="font-semibold text-ink break-words">{cl.nombre || 'Sin nombre'}</p>
+              <p className="text-xs text-ink-soft">DNI: {cl.dni || '—'} · Cel: {cl.telefono || '—'}</p>
+              <p className="mt-1 text-xs font-semibold text-brand">Comisionista: {cl.comisionista}</p>
+            </div>
+            <span className="text-ink-soft" aria-hidden="true">›</span>
+          </Link>)}
+        </div>
+        {!resultados.length && <p className="py-3 text-sm text-ink-soft">No se encontraron clientes.</p>}
+        {resultados.length > limite && <button type="button" className="mt-2 text-sm font-semibold text-brand" onClick={()=>setLimite(n=>n+20)}>Ver más resultados</button>}
+      </>}
+    </section>
+  )
+}
 
 export default function PanelMaestro() {
   const { usuarioAuth } = useAuth()
@@ -205,7 +278,8 @@ export default function PanelMaestro() {
             <h1 className="relative mt-1 text-2xl font-extrabold leading-tight">Préstamos Jhairo</h1>
             <p className="relative mt-1 text-sm text-white/80">¿Qué quieres hacer hoy?</p>
           </div>
-          <div className="relative -mt-10 mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
+          <div className="relative -mt-10"><BuscadorGlobalClientes maestroId={usuarioAuth?.uid} /></div>
+          <div className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <p className="text-xs font-bold text-ink-soft uppercase">Operaciones por revisar</p>
             <p className="money mt-1 text-2xl font-extrabold text-ink">{totalPendientes}</p>
             <p className="mt-1 text-xs text-ink-soft">{pendientes.solicitudes} solicitudes · {pendientes.cobros} cobros · {pendientes.recalendarizaciones} recalendarizaciones</p>
