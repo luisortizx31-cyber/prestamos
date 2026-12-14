@@ -17,10 +17,9 @@ import TabMiCartera from './tabs/TabMiCartera'
 import TabReportesCaja from './tabs/TabReportesCaja'
 import TabAjustes from './tabs/TabAjustes'
 
-import TabAccesosClientes from './tabs/TabAccesosClientes'
 
 const TABS = [
-  { id: 'accesos-clientes', label: 'Accesos', icon: '🔑', Componente: TabAccesosClientes },
+  { id: 'inicio', label: 'Inicio' },
   { id: 'comisionistas', label: 'Comisionistas', icon: '🧑‍💼', Componente: TabComisionistas },
   { id: 'solicitudes', label: 'Solicitudes', icon: '📝', Componente: TabSolicitudesCredito },
   { id: 'clientes', label: 'Clientes', icon: '👥', Componente: TabCobranza },
@@ -31,7 +30,13 @@ const TABS = [
 
 export default function PanelMaestro() {
   const { usuarioAuth } = useAuth()
-  const [tabActiva, setTabActiva] = useState('comisionistas')
+  const [tabActiva, setTab] = useState(() => {
+    try { const id=localStorage.getItem('prestamos:tabMaestro'); return TABS.some(t=>t.id===id)?id:'inicio' } catch { return 'inicio' }
+  })
+  function setTabActiva(id) {
+    setTab(id)
+    try { localStorage.setItem('prestamos:tabMaestro', id) } catch { /* storage unavailable */ }
+  }
   const [pendientes, setPendientes] = useState({ solicitudes: 0, cobros: 0, recalendarizaciones: 0 })
   const [estadoPush, setEstadoPush] = useState({ soportado: true, permiso: 'default', activado: false })
   const [activandoPush, setActivandoPush] = useState(false)
@@ -111,19 +116,12 @@ export default function PanelMaestro() {
 
   return (
     <div className="min-h-screen bg-paper pb-10">
-      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-4">
-        <div>
-          <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">
-            Usuario Maestro
-          </p>
-          <h1 className="text-lg font-semibold text-ink">{tab.label}</h1>
+      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3">
+        <h1 className="text-base font-extrabold text-ink">{tab.label}</h1>
+        <div className="flex shrink-0 gap-2">
+          {tab.id !== 'inicio' && <button onClick={()=>setTabActiva('inicio')} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft active:scale-95">🏠 <span className="text-xs font-medium">Volver</span></button>}
+          <button onClick={()=>logout()} className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink-soft">Cerrar sesión</button>
         </div>
-        <button
-          onClick={() => logout()}
-          className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft"
-        >
-          Salir
-        </button>
       </header>
 
       {estadoPush.soportado && estadoPush.permiso === 'denied' && !estadoPush.activado && (
@@ -198,25 +196,25 @@ export default function PanelMaestro() {
         </div>
       )}
 
-      {/* Tabs - estado local, sin router, como pidio el cliente */}
-      <nav className="flex border-b border-line bg-surface overflow-x-auto">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTabActiva(t.id)}
-            className={`shrink-0 flex items-center gap-1.5 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
-              tabActiva === t.id
-                ? 'border-brand text-brand'
-                : 'border-transparent text-ink-soft'
-            }`}
-          >
-            <span>{t.icon}</span> {t.label}
-          </button>
-        ))}
-      </nav>
-
-      <main className="mx-auto max-w-2xl px-4 py-6">
-        <Componente />
+      <main className="mx-auto max-w-2xl p-4">
+        {tab.id === 'inicio' ? <>
+          <div className="relative mb-8 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] p-6 text-white shadow-lg">
+            <div className="pointer-events-none absolute -right-12 -top-14 h-40 w-40 rounded-full bg-white/10" />
+            <div className="pointer-events-none absolute -bottom-16 -left-10 h-32 w-32 rounded-full bg-white/5" />
+            <p className="relative text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Usuario Maestro</p>
+            <h1 className="relative mt-1 text-2xl font-extrabold leading-tight">Préstamos Jhairo</h1>
+            <p className="relative mt-1 text-sm text-white/80">¿Qué quieres hacer hoy?</p>
+          </div>
+          <div className="relative -mt-10 mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
+            <p className="text-xs font-bold text-ink-soft uppercase">Operaciones por revisar</p>
+            <p className="money mt-1 text-2xl font-extrabold text-ink">{totalPendientes}</p>
+            <p className="mt-1 text-xs text-ink-soft">{pendientes.solicitudes} solicitudes · {pendientes.cobros} cobros · {pendientes.recalendarizaciones} recalendarizaciones</p>
+          </div>
+          <div className="mb-6 grid grid-cols-2 gap-3">
+            {TABS.filter(t=>t.id!=='inicio').map(t=><button key={t.id} onClick={()=>setTabActiva(t.id)} className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">{t.icon}</span><span className="text-sm font-bold text-ink">{t.label}</span></button>)}
+            <Link to="/conciliacion" className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">💰</span><span className="text-sm font-bold text-ink">Conciliación de caja</span></Link>
+          </div>
+        </> : <Componente />}
       </main>
     </div>
   )
