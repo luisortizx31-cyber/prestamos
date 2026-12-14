@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext'
 import { ProtectedRoute } from './ProtectedRoute'
 import { ROLES } from '../models/roles'
 
+import PanelCliente from '../features/cliente/PanelCliente'
 import LoginPage from '../features/auth/LoginPage'
 import PanelMaestro from '../features/maestro/PanelMaestro'
 import ConciliacionCaja from '../features/maestro/ConciliacionCaja'
@@ -93,6 +94,7 @@ export function AppRouter() {
 
 function RedireccionPorRol() {
   const { role } = useAuth()
+  if (role === ROLES.CLIENT) return <PanelCliente />
   if (role === ROLES.MASTER) return <PanelMaestro />
   if (role === ROLES.COLLECTOR) return <DashboardComisionista />
   return (

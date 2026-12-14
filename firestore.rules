@@ -91,7 +91,7 @@ service cloud.firestore {
       allow list: if esMaestro();
       allow create: if esMaestro();
       allow update: if esMaestro() ||
-        (request.auth.uid == uid && request.resource.data.role == resource.data.role);
+        (estaAutenticado() && request.auth.uid == uid && resource.data.role != 'client' && request.resource.data.role == resource.data.role);
       allow delete: if esMaestro();
     }
 

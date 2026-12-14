@@ -17,7 +17,10 @@ import TabMiCartera from './tabs/TabMiCartera'
 import TabReportesCaja from './tabs/TabReportesCaja'
 import TabAjustes from './tabs/TabAjustes'
 
+import TabAccesosClientes from './tabs/TabAccesosClientes'
+
 const TABS = [
+  { id: 'accesos-clientes', label: 'Accesos', icon: '🔑', Componente: TabAccesosClientes },
   { id: 'comisionistas', label: 'Comisionistas', icon: '🧑‍💼', Componente: TabComisionistas },
   { id: 'solicitudes', label: 'Solicitudes', icon: '📝', Componente: TabSolicitudesCredito },
   { id: 'clientes', label: 'Clientes', icon: '👥', Componente: TabCobranza },

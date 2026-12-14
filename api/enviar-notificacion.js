@@ -33,7 +33,12 @@ export default async function handler(req, res) {
   }
 
   try {
-    await getAuth().verifyIdToken(idToken)
+    const { uid } = await getAuth().verifyIdToken(idToken, true)
+    const perfil = (await getFirestore().doc('usuarios/' + uid).get()).data()
+    if (!perfil || perfil.activo === false || !['master','collector'].includes(perfil.role)) {
+      res.status(403).json({ error: 'Acceso no autorizado.' })
+      return
+    }
   } catch {
     res.status(401).json({ error: 'idToken invalido o expirado.' })
     return
