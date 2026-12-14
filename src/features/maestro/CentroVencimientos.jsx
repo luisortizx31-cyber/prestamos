@@ -21,13 +21,16 @@ const dia = v => {
 const diasEntre = (a,b) => Math.round((Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000)
 const grupo = d => d>30?'grave':d>7?'medio':d>0?'leve':d===0?'hoy':d>=-3?'proximas':null
 const fecha = s => s.split('-').reverse().join('/')
-export default function CentroVencimientos({maestroId}) {
+export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) {
   const [fuentes,setFuentes]=useState({})
   const [errores,setErrores]=useState({})
   const [intento,setIntento]=useState(0)
   const [hoy,setHoy]=useState(()=>dia(new Date()))
   const [filtro,setFiltro]=useState('')
   const [vista,setVista]=useState('hoy')
+  const [busqueda,setBusqueda]=useState('')
+  const [orden,setOrden]=useState('atraso')
+  const [expandido,setExpandido]=useState(null)
   const [limite,setLimite]=useState(15)
   const [mensaje,setMensaje]=useState(null)
   const [aviso,setAviso]=useState('')
@@ -68,7 +71,7 @@ export default function CentroVencimientos({maestroId}) {
       const saldo=Math.round((Number(c.monto||0)-Number(c.montoPagado||0))*100)/100
       if(!g||!Number.isFinite(saldo)||saldo<=0)continue
       const key=cl.id+'|'+g
-      if(!mapa.has(key))mapa.set(key,{id:cl.id,g,nombre:cl.nombre||'Sin nombre',telefono:cl.telefono,comisionista:cl.comisionistaId===maestroId?'Mi cartera (Maestro)':usuarios.get(cl.comisionistaId)||'Sin identificar',cuotas:[],saldo:0,atraso})
+      if(!mapa.has(key))mapa.set(key,{id:cl.id,g,nombre:cl.nombre||'Sin nombre',dni:cl.dni,telefono:cl.telefono,comisionista:cl.comisionistaId===maestroId?'Mi cartera (Maestro)':usuarios.get(cl.comisionistaId)||'Sin identificar',cuotas:[],saldo:0,atraso})
       const item=mapa.get(key)
       item.cuotas.push({fecha:f,saldo,atraso,id:c.id,prestamo:p.id})
       item.saldo+=saldo
@@ -76,7 +79,14 @@ export default function CentroVencimientos({maestroId}) {
     }
     return [...mapa.values()].sort((a,b)=>b.atraso-a.atraso||a.nombre.localeCompare(b.nombre,'es'))
   },[fuentes,listo,hoy,filtro,maestroId])
-  const visibles=filas.filter(f=>f.g===vista)
+  const normalizar = v => String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+  const termino=normalizar(busqueda)
+  const visibles=filas.filter(f=>f.g===vista && (!termino || [f.nombre,f.dni,f.telefono,f.comisionista].some(v=>normalizar(v).includes(termino)))).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
+  const vencidos=filas.filter(f=>['leve','medio','grave'].includes(f.g))
+  const cantidadVencidos=new Set(vencidos.map(f=>f.id)).size
+  const saldoVencido=vencidos.reduce((s,f)=>s+f.saldo,0)
+  const cantidadHoy=new Set(filas.filter(f=>f.g==='hoy').map(f=>f.id)).size
+  const cantidadProximos=new Set(filas.filter(f=>f.g==='proximas').map(f=>f.id)).size
   function preparar(f){
     const periodo=f.atraso>0?'presenta '+f.atraso+' día(s) de atraso en su cuota más antigua':f.atraso===0?'tiene cuota(s) con vencimiento hoy':'tiene cuota(s) próximas a vencer'
     const detalle=f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)+': '+soles(c.saldo)).join('\n')
@@ -84,19 +94,34 @@ export default function CentroVencimientos({maestroId}) {
     setAviso('')
   }
   const actual=mensaje&&filas.find(f=>f.id===mensaje.id&&f.g===mensaje.g)
+  if(resumen)return <section className="mb-4 rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-3">
+    <div className="flex items-center justify-between"><h2 className="font-extrabold text-ink">Resumen de cobranzas</h2><span aria-hidden="true">📅</span></div>
+    {error?<p className="text-xs text-danger">No se pudo verificar la cartera.</p>:!listo?<p className="text-sm text-ink-soft">Consultando vencimientos…</p>:<>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-xl bg-gold-soft p-3 text-gold"><p className="text-xs font-bold">Vencen hoy</p><p className="text-2xl font-extrabold">{cantidadHoy}</p><p className="text-xs">Clientes</p></div>
+        <div className="rounded-xl bg-danger-soft p-3 text-danger"><p className="text-xs font-bold">Clientes vencidos</p><p className="text-2xl font-extrabold">{cantidadVencidos}</p><p className="text-xs">Por atender</p></div>
+      </div>
+      <div><p className="text-xs font-semibold text-ink-soft">Saldo total vencido</p><p className="money text-xl font-extrabold text-danger">{soles(saldoVencido)}</p><p className="mt-1 text-xs text-ink-soft">{cantidadProximos} clientes con vencimiento en los próximos 3 días</p></div>
+    </>}
+    <button type="button" onClick={onAbrir} className="w-full rounded-xl bg-brand py-3 text-sm font-bold text-white">Gestionar vencimientos ›</button>
+  </section>
   return <section className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-3">
     <div className="flex items-center justify-between gap-2"><div><h2 className="font-extrabold text-ink">Centro de vencimientos</h2><p className="text-xs text-ink-soft">Cartera general · {fecha(hoy)}</p></div><span className="text-2xl">📅</span></div>
     <label className="block text-xs font-semibold text-ink-soft">Comisionista<select value={filtro} onChange={e=>{setFiltro(e.target.value);setLimite(15);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-2.5 text-sm text-ink"><option value="">Todos los comisionistas</option><option value={maestroId}>Mi cartera (Maestro)</option>{(fuentes.usuarios||[]).map(u=><option key={u.id} value={u.id}>{u.nombre||'Sin nombre'}</option>)}</select></label>
     {error ? <div role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">No se pudo verificar toda la cartera. <button type="button" className="underline" onClick={()=>{setFuentes({});setErrores({});setIntento(n=>n+1)}}>Reintentar</button></div> : !listo ? <p className="text-sm text-ink-soft">Consultando cronogramas…</p> : <>
-      <div className="grid grid-cols-2 gap-2">{GRUPOS.map(g=>{const items=filas.filter(f=>f.g===g.id);return <button type="button" key={g.id} aria-pressed={vista===g.id} onClick={()=>{setVista(g.id);setLimite(15);setMensaje(null)}} className={'rounded-xl p-3 text-left '+g.tono+' '+(vista===g.id?'ring-2 ring-brand ring-offset-2':'')}><p className="text-xs font-bold">{g.label}</p><p className="mt-1 text-xl font-extrabold">{items.length} <span className="text-xs">clientes</span></p><p className="money text-xs font-semibold">{soles(items.reduce((s,f)=>s+f.saldo,0))}</p></button>})}</div>
+      <div className="rounded-xl bg-brand p-4 text-white"><p className="text-xs uppercase tracking-wide text-white/80">Saldo vencido</p><p className="money text-2xl font-extrabold">{soles(saldoVencido)}</p><p className="text-xs">{cantidadVencidos} clientes únicos</p></div>
+      <div className="divide-y divide-line rounded-xl border border-line">{GRUPOS.map(g=>{const items=filas.filter(f=>f.g===g.id);return <button type="button" key={g.id} aria-pressed={vista===g.id} onClick={()=>{setVista(g.id);setLimite(15);setMensaje(null);setExpandido(null)}} className={'flex w-full items-center gap-2 px-3 py-3 text-left '+(vista===g.id?'bg-brand-soft':'bg-surface')}><span className={'h-3 w-3 shrink-0 rounded-full '+g.tono.split(' ')[0]}/><span className="min-w-0 flex-1 text-sm font-semibold text-ink">{g.label}</span><span className="text-right"><span className="block text-sm font-bold text-ink">{items.length}</span><span className="money text-[10px] text-ink-soft">{soles(items.reduce((s,f)=>s+f.saldo,0))}</span></span><span className="text-ink-soft">›</span></button>})}</div>
       <p className="text-xs text-ink-soft">Los clientes pueden aparecer en más de un grupo si tienen varias cuotas. Se muestra el saldo pendiente de cada grupo, descontando abonos registrados.</p>
+      <div className="grid gap-2"><input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimite(15);setExpandido(null)}} placeholder="Buscar por nombre, DNI o celular" className="w-full rounded-xl border border-line bg-paper p-3 text-sm"/><select aria-label="Ordenar clientes" value={orden} onChange={e=>{setOrden(e.target.value);setLimite(15)}} className="w-full rounded-xl border border-line bg-paper p-2 text-sm"><option value="atraso">Ordenar por antigüedad</option><option value="saldo">Mayor saldo pendiente</option><option value="nombre">Nombre (A–Z)</option></select></div>
       <h3 className="border-t border-line pt-3 text-sm font-bold">{GRUPOS.find(g=>g.id===vista)?.label} · {visibles.length} clientes</h3>
       {!visibles.length&&<p className="rounded-xl bg-paper p-3 text-sm text-ink-soft">No hay clientes en esta categoría.</p>}
-      <div className="divide-y divide-line">{visibles.slice(0,limite).map(f=><article key={f.id} className="space-y-2 py-3">
-        <div className="flex justify-between gap-3"><Link to={'/clientes/'+f.id} className="min-w-0 font-bold text-brand break-words">{f.nombre} ›</Link><span className="money shrink-0 font-bold text-ink">{soles(f.saldo)}</span></div>
-        <p className="text-xs text-ink-soft">{f.comisionista} · {f.cuotas.length} cuota(s)</p><p className={'text-xs font-semibold '+(f.atraso>0?'text-danger':'text-ink-soft')}>{f.atraso>0?f.atraso+' días de atraso máximo':f.atraso===0?'Vence hoy':'Vence en '+(-f.atraso)+' días'}</p>
-        <p className="text-xs text-ink-soft">Fechas: {f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)).join(' · ')}</p>
-        <button type="button" onClick={()=>preparar(f)} className="w-full rounded-lg border border-brand/30 bg-brand-soft py-2 text-xs font-bold text-brand">Preparar recordatorio</button>
+      <div className="divide-y divide-line">{visibles.slice(0,limite).map(f=><article key={f.id} className="py-2">
+        <button type="button" aria-expanded={expandido===f.id} onClick={()=>setExpandido(expandido===f.id?null:f.id)} className="flex w-full items-center gap-2 py-2 text-left">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper font-bold text-brand">{f.nombre.charAt(0).toUpperCase()}</span>
+          <span className="min-w-0 flex-1"><span className="block break-words text-sm font-bold text-ink">{f.nombre}</span><span className={'block text-xs '+(f.atraso>0?'text-danger':'text-ink-soft')}>{f.atraso>0?f.atraso+' días de atraso':f.atraso===0?'Vence hoy':'Vence en '+(-f.atraso)+' días'}</span></span>
+          <span className="money shrink-0 text-xs font-bold">{soles(f.saldo)}</span><span className="text-ink-soft">{expandido===f.id?'⌃':'⌄'}</span>
+        </button>
+        {expandido===f.id&&<div className="mt-2 space-y-2 rounded-xl bg-paper p-3"><p className="text-xs text-ink-soft">{f.comisionista} · {f.cuotas.length} cuota(s)</p><p className="text-xs text-ink-soft">Fechas: {f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)).join(' · ')}</p><div className="grid grid-cols-2 gap-2"><Link to={'/clientes/'+f.id} className="rounded-lg border border-line bg-surface py-2 text-center text-xs font-bold text-brand">Ver ficha</Link><button type="button" onClick={()=>preparar(f)} className="rounded-lg bg-brand py-2 text-xs font-bold text-white">Recordatorio</button></div></div>}
       </article>)}</div>
       {visibles.length>limite&&<button type="button" onClick={()=>setLimite(n=>n+15)} className="w-full rounded-xl border border-line p-2 text-sm">Ver más clientes</button>}
     </>}

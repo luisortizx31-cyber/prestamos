@@ -21,6 +21,7 @@ import CentroVencimientos from './CentroVencimientos'
 
 const TABS = [
   { id: 'inicio', label: 'Inicio' },
+  { id: 'vencimientos', label: 'Centro de cobranzas' },
   { id: 'comisionistas', label: 'Comisionistas', icon: '🧑‍💼', Componente: TabComisionistas },
   { id: 'solicitudes', label: 'Solicitudes', icon: '📝', Componente: TabSolicitudesCredito },
   { id: 'clientes', label: 'Clientes', icon: '👥', Componente: TabCobranza },
@@ -280,17 +281,17 @@ export default function PanelMaestro() {
             <p className="relative mt-1 text-sm text-white/80">¿Qué quieres hacer hoy?</p>
           </div>
           <div className="relative -mt-10"><BuscadorGlobalClientes maestroId={usuarioAuth?.uid} /></div>
-          <CentroVencimientos maestroId={usuarioAuth?.uid} />
+          <CentroVencimientos maestroId={usuarioAuth?.uid} resumen onAbrir={()=>setTabActiva('vencimientos')} />
           <div className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <p className="text-xs font-bold text-ink-soft uppercase">Operaciones por revisar</p>
             <p className="money mt-1 text-2xl font-extrabold text-ink">{totalPendientes}</p>
             <p className="mt-1 text-xs text-ink-soft">{pendientes.solicitudes} solicitudes · {pendientes.cobros} cobros · {pendientes.recalendarizaciones} recalendarizaciones</p>
           </div>
           <div className="mb-6 grid grid-cols-2 gap-3">
-            {TABS.filter(t=>t.id!=='inicio').map(t=><button key={t.id} onClick={()=>setTabActiva(t.id)} className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">{t.icon}</span><span className="text-sm font-bold text-ink">{t.label}</span></button>)}
+            {TABS.filter(t=>t.id!=='inicio'&&t.id!=='vencimientos').map(t=><button key={t.id} onClick={()=>setTabActiva(t.id)} className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">{t.icon}</span><span className="text-sm font-bold text-ink">{t.label}</span></button>)}
             <Link to="/conciliacion" className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">💰</span><span className="text-sm font-bold text-ink">Conciliación de caja</span></Link>
           </div>
-        </> : <Componente />}
+        </> : tab.id === 'vencimientos' ? <CentroVencimientos maestroId={usuarioAuth?.uid} /> : <Componente />}
       </main>
     </div>
   )
