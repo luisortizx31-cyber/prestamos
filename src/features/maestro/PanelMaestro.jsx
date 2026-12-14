@@ -16,6 +16,7 @@ import TabSolicitudesCredito from './tabs/TabSolicitudesCredito'
 import TabMiCartera from './tabs/TabMiCartera'
 import TabReportesCaja from './tabs/TabReportesCaja'
 import TabAjustes from './tabs/TabAjustes'
+import CentroVencimientos from './CentroVencimientos'
 
 
 const TABS = [
@@ -279,6 +280,7 @@ export default function PanelMaestro() {
             <p className="relative mt-1 text-sm text-white/80">¿Qué quieres hacer hoy?</p>
           </div>
           <div className="relative -mt-10"><BuscadorGlobalClientes maestroId={usuarioAuth?.uid} /></div>
+          <CentroVencimientos maestroId={usuarioAuth?.uid} />
           <div className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <p className="text-xs font-bold text-ink-soft uppercase">Operaciones por revisar</p>
             <p className="money mt-1 text-2xl font-extrabold text-ink">{totalPendientes}</p>
