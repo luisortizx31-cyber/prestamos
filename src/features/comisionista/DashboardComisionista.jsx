@@ -8,6 +8,7 @@ import { EtiquetaEstadoCliente } from '../shared/EtiquetaEstadoCliente'
 import { construirLinkWhatsapp } from '../../utils/whatsapp'
 import { WhatsappIcon } from '../shared/WhatsappIcon'
 import RegistroCliente from './RegistroCliente'
+import RegistroPrestamo from './RegistroPrestamo'
 import CentroVencimientos from '../maestro/CentroVencimientos'
 import {
   solicitudEstaAprobada,
@@ -18,7 +19,7 @@ import {
 export default function DashboardComisionista() {
   const { usuarioAuth, perfil } = useAuth()
   const [params,setParams]=useSearchParams()
-  const pantalla=['clientes','solicitudes','vencimientos'].includes(params.get('vista'))?params.get('vista'):'inicio'
+  const pantalla=['clientes','solicitudes','vencimientos','nuevo-prestamo'].includes(params.get('vista'))?params.get('vista'):'inicio'
   const busqueda=params.get('q')||''
   function setPantalla(v){setParams(prev=>{const next=new URLSearchParams(prev);if(v==='inicio')next.delete('vista');else next.set('vista',v);return next},{replace:true})}
   function setBusqueda(v){setParams(prev=>{const next=new URLSearchParams(prev);if(v)next.set('q',v);else next.delete('q');return next},{replace:true})}
@@ -44,6 +45,8 @@ export default function DashboardComisionista() {
   // misma pantalla, y al guardar se vuelve a cargar() la lista sin
   // navegar a ningun lado.
   const [modalNuevoCliente, setModalNuevoCliente] = useState(false)
+  const [clientePrestamo,setClientePrestamo]=useState(null)
+  const [avisoPrestamo,setAvisoPrestamo]=useState('')
 
   function cargar() {
     if (!usuarioAuth) return
@@ -127,6 +130,7 @@ export default function DashboardComisionista() {
             {[
               ['👥','Mis clientes',()=>{abrirPantalla('clientes',true)}],
               ['➕','Nuevo cliente',()=>setModalNuevoCliente(true)],
+              ['💵','Nuevo préstamo',()=>{setAvisoPrestamo('');abrirPantalla('nuevo-prestamo',true)}],
               ['📝','Solicitudes ('+clientesConPendiente.size+')',()=>{abrirPantalla('solicitudes',true)}],
             ].map(([icon,label,accion])=><button key={label} type="button" onClick={accion} className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm"><span className="text-2xl">{icon}</span><span className="text-sm font-bold">{label}</span></button>)}
             <Link to="/checklist-dia" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">📋</span><span className="text-sm font-bold">Cobros del día</span></Link>
@@ -134,6 +138,18 @@ export default function DashboardComisionista() {
           </div>
         </>}
         {pantalla==='vencimientos' && <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera />}
+        {pantalla==='nuevo-prestamo' && <section className="space-y-3">
+          <div><h2 className="text-xl font-extrabold text-ink">Nuevo préstamo</h2><p className="text-sm text-ink-soft">Selecciona un cliente de tu cartera para registrar una solicitud.</p></div>
+          {avisoPrestamo&&<p role="status" className="rounded-xl bg-brand-soft p-3 text-sm font-semibold text-brand">{avisoPrestamo}</p>}
+          <input type="search" aria-label="Buscar cliente para préstamo" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="w-full rounded-xl border border-line bg-surface p-3 text-sm"/>
+          {cargando?<p className="text-sm text-ink-soft">Cargando clientes…</p>:(()=>{
+            const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+            const q=normalizar(busqueda)
+            const lista=clientes.filter(c=>c.comisionistaId===usuarioAuth?.uid&&[c.nombre,c.dni,c.telefono].some(v=>normalizar(v).includes(q)))
+            return lista.length?<ul className="space-y-2">{lista.map(c=><li key={c.id}><button type="button" onClick={()=>{setAvisoPrestamo('');setClientePrestamo(c)}} className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface p-3 text-left"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft font-bold text-brand">{(c.nombre||'?').trim().charAt(0).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold text-ink">{c.nombre||'Sin nombre'}</span><span className="mt-1 block"><EtiquetaEstadoCliente estado={c.estado}/></span></span><span className="shrink-0 text-xs font-bold text-brand">Elegir ›</span></button></li>)}</ul>:<div className="rounded-xl border border-line p-4 text-center text-sm text-ink-soft">{q?'No se encontraron clientes.':'No tienes clientes registrados.'}</div>
+          })()}
+          <button type="button" onClick={()=>setModalNuevoCliente(true)} className="w-full rounded-xl border border-brand/30 bg-brand-soft p-3 text-sm font-bold text-brand">+ Registrar nuevo cliente</button>
+        </section>}
         {(pantalla==='clientes'||pantalla==='solicitudes') && <section className="space-y-3">
           <div><h2 className="text-xl font-extrabold text-ink">{pantalla==='solicitudes'?'Solicitudes pendientes':'Mis clientes'}</h2><p className="text-xs text-ink-soft">{cargando?'Cargando…':(pantalla==='solicitudes'?clientesConPendiente.size:clientes.length)+' clientes'}</p></div>
           <input type="search" aria-label="Buscar cliente" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Buscar por nombre, DNI o celular" className="w-full rounded-xl border border-line bg-surface p-3 text-sm"/>
@@ -156,6 +172,12 @@ export default function DashboardComisionista() {
         </section>}
       </main>
 
+      {clientePrestamo && pantalla==='nuevo-prestamo' && clientePrestamo.comisionistaId===usuarioAuth?.uid && (
+        <RegistroPrestamo key={clientePrestamo.id} clienteId={clientePrestamo.id}
+          onCerrar={()=>setClientePrestamo(null)}
+          onGuardado={()=>{setClientePrestamo(null);setAvisoPrestamo('Solicitud de préstamo registrada. Consulta su estado en Solicitudes.');cargar()}}
+        />
+      )}
       {modalNuevoCliente && (
         <RegistroCliente
           onCerrar={() => setModalNuevoCliente(false)}
