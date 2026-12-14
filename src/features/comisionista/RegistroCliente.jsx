@@ -1,4 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { doc, updateDoc } from 'firebase/firestore'
+import { db } from '../../config/firebase'
+import { FotoPerfilCliente } from '../shared/FotoPerfilCliente'
+import { subirFotoPerfilCliente } from '../../services/storageService'
 import { useAuth } from '../../context/AuthContext'
 import { crearCliente, buscarClientePorDni, actualizarFotosDni } from '../../services/clientesService'
 import { consultarDni } from '../../services/dniLookupService'
@@ -19,6 +23,9 @@ import { Campo, CampoFoto } from '../shared/CamposCliente'
 export default function RegistroCliente({ onCerrar, onGuardado }) {
   const { usuarioAuth } = useAuth()
   const [form, setForm] = useState({ nombre: '', dni: '', telefono: '', direccion: '' })
+  const [perfilBlob,setPerfilBlob]=useState(null)
+  const [perfilPreview,setPerfilPreview]=useState(null)
+  useEffect(()=>{if(!perfilBlob){setPerfilPreview(null);return}const url=URL.createObjectURL(perfilBlob);setPerfilPreview(url);return()=>URL.revokeObjectURL(url)},[perfilBlob])
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState(null)
 
@@ -109,6 +116,7 @@ export default function RegistroCliente({ onCerrar, onGuardado }) {
       }
       const clienteId = await crearCliente({ ...form, comisionistaId: usuarioAuth.uid })
 
+      if(perfilBlob){try{const fotoUrl=await subirFotoPerfilCliente(clienteId,perfilBlob);await updateDoc(doc(db,'clientes',clienteId),{fotoUrl})}catch{alert('Cliente registrado, pero no se pudo guardar su foto de perfil. Puedes subirla desde su ficha.')}}
       // El cliente ya quedo registrado en este punto - si falla la
       // subida de fotos no revertimos el registro, solo avisamos.
       if (fotoFrente || fotoReverso) {
@@ -144,6 +152,7 @@ export default function RegistroCliente({ onCerrar, onGuardado }) {
         </div>
 
         <form onSubmit={handleSubmit} className="p-5">
+          <div className="mb-4"><FotoPerfilCliente fotoUrl={perfilPreview} nombre={form.nombre} onGuardar={async blob=>setPerfilBlob(blob)}/></div>
           <div className="mb-1">
             <label className="block text-sm font-medium text-ink">DNI</label>
             <input

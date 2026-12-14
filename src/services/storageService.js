@@ -15,3 +15,10 @@ export async function subirFotoDni(clienteId, lado, blob) {
   await uploadBytes(fileRef, blob, { contentType: blob.type })
   return getDownloadURL(fileRef)
 }
+
+// Foto de perfil optimizada antes de subir. Ruta exclusiva del cliente.
+export async function subirFotoPerfilCliente(clienteId, blob) {
+  const destino=ref(storage, 'clientes/'+clienteId+'/perfil_'+crypto.randomUUID()+'.jpg')
+  await uploadBytes(destino,blob,{contentType:'image/jpeg'})
+  return getDownloadURL(destino)
+}

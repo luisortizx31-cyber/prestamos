@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { EditorFotosDocumento } from './EditorFotosDocumento'
 // Campos de formulario compartidos entre RegistroCliente.jsx y
 // EditarCliente.jsx, para no duplicar la logica de camara/galeria en
 // dos lugares.
@@ -24,6 +26,8 @@ export function Campo({ label, value, onChange, required = true }) {
 // directo, y el otro input (sin capture) mantiene la opcion de elegir
 // una foto ya existente.
 export function CampoFoto({ label, foto, cargando, onSeleccionar }) {
+  const [archivo,setArchivo]=useState(null)
+  function elegir(e){const f=e.target.files?.[0];e.target.value='';if(f)setArchivo(f)}
   return (
     <div>
       <label className="block text-sm font-medium text-ink">{label}</label>
@@ -44,7 +48,7 @@ export function CampoFoto({ label, foto, cargando, onSeleccionar }) {
             accept="image/*"
             capture="environment"
             className="hidden"
-            onChange={(e) => onSeleccionar(e.target.files?.[0])}
+            onChange={elegir}
           />
         </label>
         <label className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-line bg-surface py-1.5 text-[11px] font-medium text-ink active:scale-95 transition-transform">
@@ -53,10 +57,11 @@ export function CampoFoto({ label, foto, cargando, onSeleccionar }) {
             type="file"
             accept="image/*"
             className="hidden"
-            onChange={(e) => onSeleccionar(e.target.files?.[0])}
+            onChange={elegir}
           />
         </label>
       </div>
+      {archivo&&<EditorFotosDocumento archivos={[archivo]} onListo={fotos=>{setArchivo(null);onSeleccionar(fotos[0])}} onCancelar={()=>setArchivo(null)}/>}
     </div>
   )
 }

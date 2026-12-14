@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
-import { doc, getDoc, collection, query, where, onSnapshot } from 'firebase/firestore'
+import { doc, getDoc, collection, query, where, onSnapshot, updateDoc } from 'firebase/firestore'
 import { db, storage } from '../../config/firebase'
 import { ref, list, getDownloadURL, uploadBytes } from 'firebase/storage'
 import { actualizarFotosDni } from '../../services/clientesService'
@@ -16,6 +16,9 @@ import { ConfirmarClaveMaestro } from '../shared/ConfirmarClaveMaestro'
 import { WhatsappIcon } from '../shared/WhatsappIcon'
 import RegistroPrestamo from './RegistroPrestamo'
 import EditarCliente from './EditarCliente'
+import { FotoPerfilCliente } from '../shared/FotoPerfilCliente'
+import { EditorFotosDocumento } from '../shared/EditorFotosDocumento'
+import { subirFotoPerfilCliente } from '../../services/storageService'
 import { useAuth } from '../../context/AuthContext'
 import { useRole } from '../../hooks/useRole'
 import {
@@ -186,9 +189,11 @@ export default function DetalleCliente() {
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Cliente</p>
           </div>
           <div className="relative z-10 -mt-12 flex flex-col items-center px-4 pb-4 text-center">
-            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-surface bg-paper shadow-md">
-              {cliente.fotoUrl ? <img src={cliente.fotoUrl} alt={cliente.nombre} className="h-full w-full object-cover" /> : <span className="text-3xl font-extrabold text-ink-soft">{(cliente.nombre || '?').trim().charAt(0).toUpperCase()}</span>}
-            </div>
+            <FotoPerfilCliente key={clienteId} fotoUrl={cliente.fotoUrl} nombre={cliente.nombre} editable={esPropietario||esMaestro} onGuardar={async blob=>{
+              const fotoUrl=blob?await subirFotoPerfilCliente(clienteId,blob):null
+              await updateDoc(doc(db,'clientes',clienteId),{fotoUrl})
+              setCliente(prev=>({...prev,fotoUrl}))
+            }}/>
             <h1 className="mt-2 break-words text-xl font-extrabold text-ink">{cliente.nombre}</h1>
             {esMaestro && <ComisionistaAsignado key={cliente.comisionistaId || 'sin-asignar'} comisionistaId={cliente.comisionistaId} maestroId={usuarioAuth?.uid} />}
             <div className="mt-2"><EtiquetaEstadoCliente estado={cliente.estado} /></div>
@@ -762,6 +767,7 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
   const [lado, setLado] = useState('frente')
   const [seleccion, setSeleccion] = useState(null)
   const [archivo, setArchivo] = useState(null)
+  const [paraRecortar,setParaRecortar]=useState(null)
   const [preview, setPreview] = useState('')
   const [ver, setVer] = useState(null)
   const [aviso, setAviso] = useState('')
@@ -777,7 +783,7 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
     if (!siguiente) { setGaleria([]); setPagina(null) }
     try {
       const result = await list(ref(storage, carpeta), {maxResults: 40, ...(siguiente && pagina ? {pageToken: pagina} : {})})
-      const fotos = await Promise.all(result.items.filter(item => /\.(jpe?g|png|webp|gif|avif)$/i.test(item.name)).map(async item => {
+      const fotos = await Promise.all(result.items.filter(item => !item.name.startsWith('perfil_') && /\.(jpe?g|png|webp|gif|avif)$/i.test(item.name)).map(async item => {
         try { return {nombre:item.name, ruta:item.fullPath, url:await getDownloadURL(item)} }
         catch { return {nombre:item.name, ruta:item.fullPath, url:null} }
       }))
@@ -837,7 +843,7 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
           </div>
           <p role="status" className="rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold text-brand">Estás modificando: DNI {lado}</p>
         </div>
-        <label className="block rounded-xl border border-line bg-surface p-3 text-sm font-semibold">Subir foto desde el celular<input key={lado} type="file" accept="image/*" disabled={ocupado} onChange={e=>{const file=e.target.files?.[0];if(file){setArchivo(file);setSeleccion(null);setAviso('')}}} className="mt-2 block w-full text-xs"/></label></>}
+        <label className="block rounded-xl border border-line bg-surface p-3 text-sm font-semibold">Subir foto desde el celular<input key={lado} type="file" accept="image/*" disabled={ocupado} onChange={e=>{const file=e.target.files?.[0];if(file){setParaRecortar(file)}}} className="mt-2 block w-full text-xs"/></label></>}
         <div className="flex items-center justify-between"><h3 className="text-sm font-bold">2. Elige una foto de Firebase</h3><button type="button" disabled={cargando||ocupado} onClick={()=>{setSeleccion(null);cargarGaleria()}} className="text-xs font-semibold text-brand">Actualizar</button></div>
         {errorGaleria && <p role="alert" className="text-sm text-danger">{errorGaleria}</p>}
         {cargando && <p className="text-sm text-ink-soft">Cargando fotos…</p>}
@@ -855,6 +861,7 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
         <p className="text-xs text-ink-soft">Los archivos originales se conservan. La galería solo muestra la carpeta de este cliente.</p>
       </div>
     </div>}
+    {paraRecortar&&<EditorFotosDocumento archivos={[paraRecortar]} onListo={fotos=>{setArchivo(fotos[0]);setSeleccion(null);setAviso('');setParaRecortar(null)}} onCancelar={()=>setParaRecortar(null)}/>}
     {ver && <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-black/90 p-4" role="dialog" aria-label={ver.nombre}><button type="button" onClick={()=>setVer(null)} className="self-end rounded-lg bg-white px-4 py-2 text-sm text-black">Cerrar ✕</button><img src={ver.url} alt={ver.nombre} className="max-h-[80vh] max-w-full object-contain"/></div>}
   </section>
 }
