@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { listarClientesPorComisionista } from '../../services/clientesService'
 import { listarPrestamosPorComisionista } from '../../services/prestamosService'
@@ -17,9 +17,13 @@ import {
 
 export default function DashboardComisionista() {
   const { usuarioAuth, perfil } = useAuth()
-  const [pantalla,setPantalla]=useState('inicio')
+  const [params,setParams]=useSearchParams()
+  const pantalla=['clientes','solicitudes','vencimientos'].includes(params.get('vista'))?params.get('vista'):'inicio'
+  const busqueda=params.get('q')||''
+  function setPantalla(v){setParams(prev=>{const next=new URLSearchParams(prev);if(v==='inicio')next.delete('vista');else next.set('vista',v);return next},{replace:true})}
+  function setBusqueda(v){setParams(prev=>{const next=new URLSearchParams(prev);if(v)next.set('q',v);else next.delete('q');return next},{replace:true})}
+  function abrirPantalla(v, limpiar=false){setParams(prev=>{const next=new URLSearchParams(prev);if(v==='inicio')next.delete('vista');else next.set('vista',v);if(limpiar)next.delete('q');return next},{replace:true})}
   const [clientes, setClientes] = useState([])
-  const [busqueda, setBusqueda] = useState('')
   const [totalPrestado, setTotalPrestado] = useState(0)
   const [cargando, setCargando] = useState(true)
   // Lista larga = mucho scroll para llegar al buscador de arriba. Se
@@ -80,7 +84,7 @@ export default function DashboardComisionista() {
 
   return (
     <div className="min-h-screen bg-paper pb-10">
-      {pantalla==='clientes'?<header className="flex items-center border-b border-line bg-surface px-4 py-3"><button type="button" aria-label="Volver al inicio" onClick={()=>{setBusqueda('');setPantalla('inicio')}} className="rounded-lg border border-line px-3 py-2 text-lg text-ink-soft">←</button></header>:<>      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-4">
+      {pantalla==='clientes'?<header className="flex items-center border-b border-line bg-surface px-4 py-3"><button type="button" aria-label="Volver al inicio" onClick={()=>{abrirPantalla('inicio',true)}} className="rounded-lg border border-line px-3 py-2 text-lg text-ink-soft">←</button></header>:<>      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-4">
         <div>
           <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">
             Comisionista
@@ -121,9 +125,9 @@ export default function DashboardComisionista() {
           {!cargando&&<div className="mb-4 rounded-2xl border border-line bg-surface p-4"><p className="text-xs text-ink-soft">Monto total prestado</p><p className="money text-xl font-extrabold text-brand">S/ {totalPrestado.toFixed(2)}</p></div>}
           <div className="grid grid-cols-2 gap-3">
             {[
-              ['👥','Mis clientes',()=>{setBusqueda('');setPantalla('clientes')}],
+              ['👥','Mis clientes',()=>{abrirPantalla('clientes',true)}],
               ['➕','Nuevo cliente',()=>setModalNuevoCliente(true)],
-              ['📝','Solicitudes ('+clientesConPendiente.size+')',()=>{setBusqueda('');setPantalla('solicitudes')}],
+              ['📝','Solicitudes ('+clientesConPendiente.size+')',()=>{abrirPantalla('solicitudes',true)}],
             ].map(([icon,label,accion])=><button key={label} type="button" onClick={accion} className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm"><span className="text-2xl">{icon}</span><span className="text-sm font-bold">{label}</span></button>)}
             <Link to="/checklist-dia" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">📋</span><span className="text-sm font-bold">Cobros del día</span></Link>
             <Link to="/cambiar-pin" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">⚙️</span><span className="text-sm font-bold">Cambiar PIN</span></Link>
