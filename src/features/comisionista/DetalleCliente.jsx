@@ -185,6 +185,7 @@ export default function DetalleCliente() {
             <h1 className="mt-2 break-words text-xl font-extrabold text-ink">{cliente.nombre}</h1>
             {esMaestro && <ComisionistaAsignado key={cliente.comisionistaId || 'sin-asignar'} comisionistaId={cliente.comisionistaId} maestroId={usuarioAuth?.uid} />}
             <div className="mt-2"><EtiquetaEstadoCliente estado={cliente.estado} /></div>
+            <AlertaVencimientos prestamos={prestamos} esMaestro={esMaestro} uid={usuarioAuth?.uid} />
           </div>
         </section>
 
@@ -871,5 +872,48 @@ function ComisionistaAsignado({ comisionistaId, maestroId }) {
       : estado === 'cargando' ? <p className="mt-1 text-sm text-ink-soft">Cargando…</p>
       : perfil ? <><Link to={'/comisionistas/'+comisionistaId} className="mt-1 block break-words text-sm font-bold text-brand underline decoration-dotted">{perfil.nombre || 'Comisionista sin nombre'} ›</Link>{perfil.activo === false && <p className="text-xs text-danger">Inactivo</p>}</>
       : <p className="mt-1 text-sm text-ink-soft">{estado === 'error' ? 'No se pudo consultar el comisionista' : 'Comisionista no encontrado'}</p>}
+  </div>
+}
+
+
+function AlertaVencimientos({ prestamos, esMaestro, uid }) {
+  const ids = prestamos.filter(p => solicitudEstaAprobada(p) && !p.renovado && !(p.totalCuotas > 0 && p.cuotasPagadas >= p.totalCuotas)).map(p=>p.id).sort().join(',')
+  const [datos,setDatos] = useState({clave:'',cuotas:[],error:false})
+  const [ahora,setAhora] = useState(()=>Date.now())
+  const clave = ids+'|'+esMaestro+'|'+uid
+  useEffect(()=>{
+    const timer = setInterval(()=>setAhora(Date.now()),60000)
+    return ()=>clearInterval(timer)
+  },[])
+  useEffect(()=>{
+    if (!ids || !uid) return
+    let vigente=true
+    const lista=ids.split(',')
+    const mapa=new Map()
+    let fallo=false
+    const cancelar=lista.map(id=>{
+      const base=collection(db,'prestamos',id,'cuotas')
+      return onSnapshot(esMaestro?query(base):query(base,where('comisionistaId','==',uid)),snap=>{
+        if(!vigente||fallo)return
+        mapa.set(id,snap.docs.map(d=>d.data()))
+        if(mapa.size===lista.length)setDatos({clave,cuotas:[...mapa.values()].flat(),error:false})
+      },()=>{
+        fallo=true
+        if(vigente)setDatos({clave,cuotas:[],error:true})
+      })
+    })
+    return ()=>{vigente=false;cancelar.forEach(fn=>fn())}
+  },[ids,esMaestro,uid,clave])
+  if(!ids)return null
+  if(datos.clave!==clave)return <p className="mt-2 text-xs text-ink-soft">Consultando vencimientos…</p>
+  if(datos.error)return <p className="mt-2 text-xs text-danger">No se pudieron verificar las cuotas vencidas.</p>
+  const vencidas=datos.cuotas.filter(c=>c.estado===ESTADO_CUOTA.PENDIENTE && !(c.montoPagado>0)).map(c=>({...c,fecha:c.fechaVencimiento?.toDate?c.fechaVencimiento.toDate():new Date(c.fechaVencimiento)})).filter(c=>Number.isFinite(c.fecha.getTime())&&c.fecha.getTime()<ahora).sort((a,b)=>a.fecha-b.fecha)
+  if(!vencidas.length)return null
+  const monto=vencidas.reduce((s,c)=>s+Math.max(0,Number(c.monto||0)),0)
+  return <div role="status" className="mt-3 w-full rounded-2xl border-2 border-danger/40 bg-danger-soft px-4 py-3 text-left text-danger">
+    <p className="text-xs font-extrabold uppercase tracking-wide">⚠ Atención · Cuotas vencidas</p>
+    <p className="mt-1 text-lg font-extrabold">{vencidas.length} cuota{vencidas.length===1?' vencida':'s vencidas'}</p>
+    <p className="money mt-1 text-xl font-extrabold">S/ {monto.toFixed(2)}</p>
+    <p className="mt-1 text-xs font-semibold">Vencimiento más antiguo: {formatFecha(vencidas[0].fecha)}</p>
   </div>
 }
