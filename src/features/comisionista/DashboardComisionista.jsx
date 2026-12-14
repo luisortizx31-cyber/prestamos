@@ -12,7 +12,6 @@ import RegistroPrestamo from './RegistroPrestamo'
 import CentroVencimientos from '../maestro/CentroVencimientos'
 import {
   solicitudEstaAprobada,
-  ESTADO_CLIENTE_STYLES,
   ESTADO_SOLICITUD,
 } from '../../models/prestamo'
 
@@ -150,24 +149,42 @@ export default function DashboardComisionista() {
           })()}
           <button type="button" onClick={()=>setModalNuevoCliente(true)} className="w-full rounded-xl border border-brand/30 bg-brand-soft p-3 text-sm font-bold text-brand">+ Registrar nuevo cliente</button>
         </section>}
-        {(pantalla==='clientes'||pantalla==='solicitudes') && <section className="space-y-3">
-          <div><h2 className="text-xl font-extrabold text-ink">{pantalla==='solicitudes'?'Solicitudes pendientes':'Mis clientes'}</h2><p className="text-xs text-ink-soft">{cargando?'Cargando…':(pantalla==='solicitudes'?clientesConPendiente.size:clientes.length)+' clientes'}</p></div>
-          <input type="search" aria-label="Buscar cliente" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Buscar por nombre, DNI o celular" className="w-full rounded-xl border border-line bg-surface p-3 text-sm"/>
-          {cargando?<p className="text-sm text-ink-soft">Cargando clientes…</p>:(()=>{
+        {(pantalla==='clientes'||pantalla==='solicitudes') && <section className="space-y-4">
+          <div className="flex items-end justify-between gap-3">
+            <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand">Mi cartera</p><h2 className="mt-1 text-2xl font-extrabold tracking-tight text-ink">{pantalla==='solicitudes'?'Solicitudes pendientes':'Mis clientes'}</h2></div>
+            <span className="shrink-0 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-soft">{cargando?'…':(pantalla==='solicitudes'?clientesConPendiente.size:clientes.length)+' clientes'}</span>
+          </div>
+          <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-3 shadow-sm focus-within:border-brand">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-5 w-5 shrink-0 text-ink-soft"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4" strokeLinecap="round"/></svg>
+            <input type="search" aria-label="Buscar cliente" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-3.5 text-sm text-ink outline-none"/>
+            {busqueda&&<button type="button" aria-label="Limpiar búsqueda" onClick={()=>setBusqueda('')} className="px-2 py-2 text-lg text-ink-soft">×</button>}
+          </div>
+          {cargando?<p role="status" className="text-sm text-ink-soft">Cargando clientes…</p>:(()=>{
             const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
             const q=normalizar(busqueda)
             const lista=clientes.filter(c=>(pantalla!=='solicitudes'||clientesConPendiente.has(c.id))&&[c.nombre,c.dni,c.telefono].some(v=>normalizar(v).includes(q)))
-            return lista.length?<ul className="space-y-2">{lista.map(c=>{
-              const whatsapp=construirLinkWhatsapp(String(c.telefono??''))
-              return <li key={c.id} className={'flex items-center gap-2 rounded-xl border border-line border-l-4 bg-surface p-3 '+(ESTADO_CLIENTE_STYLES[c.estado]?.border||'')}>
-                <Link to={'/clientes/'+c.id} className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper font-bold text-brand">{(c.nombre||'?').trim().charAt(0).toUpperCase()}</span>
-                  <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold text-ink">{c.nombre||'Sin nombre'}</span><span className="mt-1 block"><EtiquetaEstadoCliente estado={c.estado}/></span></span>
-                  <span className="text-ink-soft">›</span>
-                </Link>
-                {whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer" aria-label={'WhatsApp de '+c.nombre} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success"><WhatsappIcon className="h-5 w-5"/></a>}
-              </li>
-            })}</ul>:<p className="rounded-xl border border-line p-4 text-center text-sm text-ink-soft">{q?'No se encontraron clientes.':pantalla==='solicitudes'?'No hay solicitudes pendientes.':'No hay clientes registrados.'}</p>
+            const grupos=new Map()
+            for(const cl of lista){
+              const letra=normalizar(cl.nombre).charAt(0).toUpperCase()
+              const key=/^[A-Z]$/.test(letra)?letra:'#'
+              if(!grupos.has(key))grupos.set(key,[])
+              grupos.get(key).push(cl)
+            }
+            return lista.length?<div className="space-y-4">{q&&<p className="text-xs text-ink-soft">{lista.length} resultado(s)</p>}{[...grupos].map(([letra,items])=><section key={letra} aria-label={'Clientes '+letra}>
+              <div className="mb-2 flex items-center gap-2"><span className="text-xs font-extrabold text-brand">{letra}</span><div className="h-px flex-1 bg-line"/><span className="text-[10px] text-ink-soft">{items.length}</span></div>
+              <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">{items.map(c=>{
+                const whatsapp=construirLinkWhatsapp(String(c.telefono??''))
+                const iniciales=(c.nombre||'?').trim().split(/\s+/).filter(Boolean).slice(0,2).map(n=>n.charAt(0).toUpperCase()).join('')||'?'
+                return <li key={c.id} className="flex items-center gap-2 px-3 py-2.5">
+                  <Link to={'/clientes/'+c.id} className="flex min-w-0 flex-1 items-center gap-3 py-1">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-brand/10 bg-brand-soft text-sm font-extrabold text-brand">{c.fotoUrl?<img src={c.fotoUrl} alt="" loading="lazy" className="h-full w-full object-cover" onError={e=>{e.currentTarget.style.display='none'}}/>:iniciales}</span>
+                    <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold leading-snug text-ink">{c.nombre||'Sin nombre'}</span><span className="mt-1 block"><EtiquetaEstadoCliente estado={c.estado}/></span></span>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4 shrink-0 text-ink-soft"><path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  </Link>
+                  {whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer" aria-label={'WhatsApp de '+c.nombre} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-success/20 bg-success-soft text-success"><WhatsappIcon className="h-5 w-5"/></a>}
+                </li>
+              })}</ul>
+            </section>)}</div>:<div className="rounded-2xl border border-dashed border-line bg-surface p-6 text-center"><p className="font-semibold text-ink">{q?'No se encontraron clientes.':pantalla==='solicitudes'?'No hay solicitudes pendientes.':'No hay clientes registrados.'}</p>{q&&<button type="button" onClick={()=>setBusqueda('')} className="mt-2 text-sm font-semibold text-brand">Limpiar búsqueda</button>}</div>
           })()}
         </section>}
       </main>
