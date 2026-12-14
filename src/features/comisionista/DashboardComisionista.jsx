@@ -142,7 +142,7 @@ export default function DashboardComisionista() {
               return <li key={c.id} className={'flex items-center gap-2 rounded-xl border border-line border-l-4 bg-surface p-3 '+(ESTADO_CLIENTE_STYLES[c.estado]?.border||'')}>
                 <Link to={'/clientes/'+c.id} className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper font-bold text-brand">{(c.nombre||'?').trim().charAt(0).toUpperCase()}</span>
-                  <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold text-ink">{c.nombre||'Sin nombre'}</span><span className="block text-xs text-ink-soft">DNI {c.dni||'—'}</span><span className="mt-1 block"><EtiquetaEstadoCliente estado={c.estado}/></span></span>
+                  <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold text-ink">{c.nombre||'Sin nombre'}</span><span className="mt-1 block"><EtiquetaEstadoCliente estado={c.estado}/></span></span>
                   <span className="text-ink-soft">›</span>
                 </Link>
                 {whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer" aria-label={'WhatsApp de '+c.nombre} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success"><WhatsappIcon className="h-5 w-5"/></a>}
