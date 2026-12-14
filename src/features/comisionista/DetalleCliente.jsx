@@ -780,7 +780,7 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
     } finally {setCargando(false)}
   }
   function abrir() {
-    setAbierto(true);setSeleccion(null);setArchivo(null);setErrorGuardar('');setAviso('')
+    setAbierto(true);setLado('frente');setSeleccion(null);setArchivo(null);setErrorGuardar('');setAviso('')
     cargarGaleria()
   }
   async function guardar() {
@@ -801,7 +801,7 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
       const urls = lado === 'frente' ? {dniFrenteUrl:url} : {dniReversoUrl:url}
       await actualizarFotosDni(cliente.id, urls)
       onGuardado(urls)
-      setSeleccion(null);setArchivo(null);setAviso('Documento actualizado correctamente.')
+      setSeleccion(null);setArchivo(null);setAviso('DNI '+lado+' actualizado correctamente.')
       if (archivo) await cargarGaleria()
     } catch {setErrorGuardar('No se pudo guardar el documento. Verifica los permisos e intenta nuevamente.')}
     finally {setOcupado(false)}
@@ -818,22 +818,32 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
     {abierto && <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 sm:items-center sm:p-4">
       <div role="dialog" aria-label="Documentos del cliente" className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-paper p-4 shadow-xl sm:rounded-3xl space-y-4">
         <div className="flex items-center justify-between"><h2 className="font-bold text-ink">{editable?'Editar documentos':'Galería de documentos'}</h2><button disabled={ocupado} type="button" onClick={()=>setAbierto(false)} className="rounded-lg border border-line px-3 py-1.5">Cerrar</button></div>
-        {editable && <><label className="block text-sm font-semibold">Documento a actualizar<select disabled={ocupado} value={lado} onChange={e=>{setLado(e.target.value);setSeleccion(null);setArchivo(null);setAviso('')}} className="mt-1 w-full rounded-xl border border-line bg-surface p-3"><option value="frente">DNI frente</option><option value="reverso">DNI reverso</option></select></label>
-        <label className="block rounded-xl border border-line bg-surface p-3 text-sm font-semibold">Subir foto desde el celular<input type="file" accept="image/*" disabled={ocupado} onChange={e=>{const file=e.target.files?.[0];if(file){setArchivo(file);setSeleccion(null);setAviso('')}}} className="mt-2 block w-full text-xs"/></label></>}
-        <div className="flex items-center justify-between"><h3 className="text-sm font-bold">Fotos guardadas en Firebase</h3><button type="button" disabled={cargando||ocupado} onClick={()=>{setSeleccion(null);cargarGaleria()}} className="text-xs font-semibold text-brand">Actualizar</button></div>
+        {editable && <><div role="group" aria-label="Documento a actualizar" className="space-y-2">
+          <p className="text-sm font-bold text-ink">1. ¿Qué documento quieres modificar?</p>
+          <div className="grid grid-cols-2 gap-3">
+            {[['frente','DNI frente',cliente.dniFrenteUrl],['reverso','DNI reverso',cliente.dniReversoUrl]].map(([id,nombre,url]) => <button key={id} type="button" disabled={ocupado} aria-pressed={lado===id} onClick={()=>{if(lado!==id){setLado(id);setSeleccion(null);setArchivo(null);setAviso('');setErrorGuardar('')}}} className={'relative min-w-0 rounded-2xl border-2 p-2 text-left transition-colors '+(lado===id?'border-brand bg-brand-soft ring-2 ring-brand/25':'border-line bg-surface')}>
+              <span className="mb-2 flex items-center justify-between gap-1 text-sm font-bold text-ink">{nombre}<span aria-hidden="true" className={'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs '+(lado===id?'border-brand bg-brand text-white':'border-line bg-surface')}>{lado===id?'✓':''}</span></span>
+              {url ? <img src={url} alt={'Documento actual: '+nombre} className="aspect-[4/3] w-full rounded-lg bg-paper object-contain"/> : <span className="flex aspect-[4/3] items-center justify-center rounded-lg border border-dashed border-line bg-paper text-xs text-ink-soft">Sin imagen</span>}
+              <span className={'mt-2 block text-center text-xs font-semibold '+(lado===id?'text-brand':'text-ink-soft')}>{lado===id?'✓ En edición':'Toca para editar'}</span>
+            </button>)}
+          </div>
+          <p role="status" className="rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold text-brand">Estás modificando: DNI {lado}</p>
+        </div>
+        <label className="block rounded-xl border border-line bg-surface p-3 text-sm font-semibold">Subir foto desde el celular<input key={lado} type="file" accept="image/*" disabled={ocupado} onChange={e=>{const file=e.target.files?.[0];if(file){setArchivo(file);setSeleccion(null);setAviso('')}}} className="mt-2 block w-full text-xs"/></label></>}
+        <div className="flex items-center justify-between"><h3 className="text-sm font-bold">2. Elige una foto de Firebase</h3><button type="button" disabled={cargando||ocupado} onClick={()=>{setSeleccion(null);cargarGaleria()}} className="text-xs font-semibold text-brand">Actualizar</button></div>
         {errorGaleria && <p role="alert" className="text-sm text-danger">{errorGaleria}</p>}
         {cargando && <p className="text-sm text-ink-soft">Cargando fotos…</p>}
         {!cargando && !errorGaleria && !galeria.length && <p className="text-sm text-ink-soft">No se encontraron imágenes en esta carpeta.</p>}
-        <div className="grid grid-cols-2 gap-2">{galeria.map(f=><div key={f.ruta} className={'min-w-0 rounded-xl border bg-surface p-2 '+(seleccion?.ruta===f.ruta?'border-brand ring-2 ring-brand/30':'border-line')}>
+        <div className="grid grid-cols-2 gap-2">{galeria.map(f=><div key={f.ruta} className={'min-w-0 rounded-xl border bg-surface p-2 '+(seleccion?.ruta===f.ruta?'border-brand ring-2 ring-brand/30 bg-brand-soft':'border-line')}>
           {f.url ? <button type="button" onClick={()=>setVer(f)} className="block w-full"><img loading="lazy" src={f.url} alt={f.nombre} className="aspect-[4/3] w-full rounded-lg bg-paper object-contain"/></button> : <p className="text-xs text-danger">Imagen no disponible</p>}
           <p className="my-1 break-all text-xs text-ink-soft">{f.nombre}</p>
-          {editable && f.url && <button type="button" disabled={ocupado} onClick={()=>{setSeleccion(f);setArchivo(null);setAviso('')}} className="w-full rounded-lg border border-line py-2 text-xs font-semibold text-brand">{seleccion?.ruta===f.ruta?'✓ Seleccionada':'Seleccionar'}</button>}
+          {editable && f.url && <button type="button" disabled={ocupado} onClick={()=>{setSeleccion(f);setArchivo(null);setAviso('')}} className="w-full rounded-lg border border-line py-2 text-xs font-semibold text-brand">{seleccion?.ruta===f.ruta?'✓ Elegida para '+lado:'Usar para '+lado}</button>}
         </div>)}</div>
         {pagina && <button type="button" disabled={cargando||ocupado} onClick={()=>cargarGaleria(true)} className="w-full rounded-xl border border-line p-2 text-sm">Cargar más fotos</button>}
         {(preview || seleccion) && <div className="rounded-xl border border-line bg-surface p-3"><p className="mb-2 text-sm font-semibold">Vista previa: DNI {lado}</p><img src={preview || seleccion?.url} alt="Imagen seleccionada" className="max-h-48 w-full object-contain"/></div>}
         {errorGuardar && <p role="alert" className="text-sm text-danger">{errorGuardar}</p>}
         {aviso && <p role="status" className="text-sm text-success">{aviso}</p>}
-        {editable && <button type="button" disabled={ocupado||(!archivo&&!seleccion)} onClick={guardar} className="w-full rounded-xl bg-brand py-3 font-bold text-white disabled:opacity-50">{ocupado?'Guardando…':'Guardar documento'}</button>}
+        {editable && <button type="button" disabled={ocupado||(!archivo&&!seleccion)} onClick={guardar} className="w-full rounded-xl bg-brand py-3 font-bold text-white disabled:opacity-50">{ocupado?'Guardando…':'Guardar DNI '+lado}</button>}
         <p className="text-xs text-ink-soft">Los archivos originales se conservan. La galería solo muestra la carpeta de este cliente.</p>
       </div>
     </div>}
