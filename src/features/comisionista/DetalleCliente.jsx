@@ -172,63 +172,47 @@ export default function DetalleCliente() {
 
   return (
     <div className="min-h-screen bg-paper pb-16">
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-4">
-        <button onClick={() => navigate(-1)} className="shrink-0 text-xl leading-none text-ink-soft">
-          ←
-        </button>
-        <div className="flex-1 min-w-0">
-          <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">Cliente</p>
-          {/* Sin truncate: el nombre largo se parte en dos líneas */}
-          <h1 className="text-lg font-semibold text-ink leading-tight break-words">
-            {cliente.nombre}
-          </h1>
-        </div>
-        <div className="shrink-0">
-          <EtiquetaEstadoCliente estado={cliente.estado} />
-        </div>
-      </header>
-
-      <div className="mx-auto max-w-lg px-4 py-5 space-y-5">
-        {/* Datos personales */}
-        <section className="rounded-2xl border border-line bg-surface p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
-              Datos personales
-            </h2>
-            {(esPropietario || esMaestro) && (
-              <button
-                type="button"
-                onClick={() => setModalEditarCliente(true)}
-                className="text-xs font-medium text-brand"
-              >
-                ✏️ Editar
-              </button>
-            )}
+      <div className="mx-auto max-w-2xl p-4 space-y-4">
+        <button type="button" onClick={() => navigate(-1)} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">← Volver</button>
+        <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
+          <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Cliente</p>
           </div>
-          <div className="space-y-2 text-sm">
-            <Dato label="DNI" valor={cliente.dni} />
-            {cliente.telefono && (
-              <Dato
-                label="Telefono"
-                valor={
-                  <span className="inline-flex items-center gap-2">
-                    {cliente.telefono}
-                    {construirLinkWhatsapp(cliente.telefono) && (
-                      <a
-                        href={construirLinkWhatsapp(cliente.telefono)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Ubicar a ${cliente.nombre} por WhatsApp`}
-                        className="flex h-7 w-7 items-center justify-center rounded-full border border-success/30 bg-success-soft text-success active:scale-95 transition-transform"
-                      >
-                        <WhatsappIcon className="h-4 w-4" />
-                      </a>
-                    )}
-                  </span>
-                }
-              />
-            )}
-            {cliente.direccion && <Dato label="Direccion" valor={cliente.direccion} />}
+          <div className="relative z-10 -mt-12 flex flex-col items-center px-4 pb-4 text-center">
+            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-surface bg-paper shadow-md">
+              {cliente.fotoUrl ? <img src={cliente.fotoUrl} alt={cliente.nombre} className="h-full w-full object-cover" /> : <span className="text-3xl font-extrabold text-ink-soft">{(cliente.nombre || '?').trim().charAt(0).toUpperCase()}</span>}
+            </div>
+            <h1 className="mt-2 break-words text-xl font-extrabold text-ink">{cliente.nombre}</h1>
+            <div className="mt-2"><EtiquetaEstadoCliente estado={cliente.estado} /></div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+          <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Contacto</h2>
+          {cliente.telefono ? <>
+            <p className="money mb-3 text-lg font-bold text-ink">📱 {cliente.telefono}</p>
+            <div className="grid grid-cols-2 gap-2">
+              {construirLinkWhatsapp(cliente.telefono) && <a href={construirLinkWhatsapp(cliente.telefono)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 rounded-xl bg-success py-3 text-center text-sm font-bold text-white"><WhatsappIcon className="h-4 w-4" /> WhatsApp</a>}
+              <a href={'tel:' + String(cliente.telefono).replace(/[^\d+]/g, '')} className="rounded-xl border border-line bg-paper py-3 text-center text-sm font-bold text-ink">📞 Llamar</a>
+            </div>
+          </> : <p className="text-sm text-ink-soft">Sin celular registrado.</p>}
+        </section>
+
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Datos personales</h2>
+            {(esPropietario || esMaestro) && <button type="button" onClick={() => setModalEditarCliente(true)} className="rounded-lg border border-line bg-paper px-3 py-1.5 text-xs font-semibold text-ink">✏️ Editar datos</button>}
+          </div>
+          <div className="divide-y divide-line text-sm">
+            <Dato label="DNI" valor={cliente.dni || '—'} />
+            {cliente.direccion && <Dato label="Dirección" valor={cliente.direccion} />}
+            <Dato label="Total prestado" valor={<span className="money font-bold text-brand">S/ {totalPrestado.toFixed(2)}</span>} />
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+          <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Documentos</h2>
+          {!(cliente.dniFrenteUrl || cliente.dniReversoUrl) && <p className="text-sm text-ink-soft">Sin documentos de identidad registrados.</p>}
             {(cliente.dniFrenteUrl || cliente.dniReversoUrl) && (
               <div className="pt-2">
                 {verFotosDni ? (
@@ -263,19 +247,10 @@ export default function DetalleCliente() {
                 )}
               </div>
             )}
-            {prestamos.length > 0 && (
-              <Dato
-                label="Total prestado"
-                valor={
-                  <span className="money font-semibold text-brand">
-                    S/ {totalPrestado.toFixed(2)}
-                  </span>
-                }
-              />
-            )}
-          </div>
+
         </section>
 
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-4">
         {/* Cabecera de préstamos */}
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-ink">Prestamos ({prestamos.length})</h2>
@@ -485,6 +460,7 @@ export default function DetalleCliente() {
             )
           })}
         </ul>
+        </section>
       </div>
 
       {cuotaActiva && (
@@ -771,9 +747,9 @@ function CuotasInline({ prestamo, comisionistaId, esMaestro, esPropietario, onCo
 
 function Dato({ label, valor }) {
   return (
-    <div className="flex justify-between">
-      <span className="text-ink-soft">{label}</span>
-      <span className="text-ink font-medium">{valor}</span>
+    <div className="flex items-start justify-between gap-3 py-2.5">
+      <span className="text-sm text-ink-soft">{label}</span>
+      <span className="min-w-0 break-words text-right text-sm font-bold text-ink">{valor}</span>
     </div>
   )
 }
