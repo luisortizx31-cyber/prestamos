@@ -8,6 +8,7 @@ import { EtiquetaEstadoCliente } from '../shared/EtiquetaEstadoCliente'
 import { construirLinkWhatsapp } from '../../utils/whatsapp'
 import { WhatsappIcon } from '../shared/WhatsappIcon'
 import RegistroCliente from './RegistroCliente'
+import { VisorFoto } from '../shared/VisorFoto'
 import RegistroPrestamo from './RegistroPrestamo'
 import CentroVencimientos from '../maestro/CentroVencimientos'
 import {
@@ -24,6 +25,7 @@ export default function DashboardComisionista() {
   function setBusqueda(v){setParams(prev=>{const next=new URLSearchParams(prev);if(v)next.set('q',v);else next.delete('q');return next},{replace:true})}
   function abrirPantalla(v, limpiar=false){setParams(prev=>{const next=new URLSearchParams(prev);if(v==='inicio')next.delete('vista');else next.set('vista',v);if(limpiar)next.delete('q');return next},{replace:true})}
   const [clientes, setClientes] = useState([])
+  const [fotoAmpliada,setFotoAmpliada]=useState(null)
   const [totalPrestado, setTotalPrestado] = useState(0)
   const [cargando, setCargando] = useState(true)
   // Lista larga = mucho scroll para llegar al buscador de arriba. Se
@@ -176,8 +178,10 @@ export default function DashboardComisionista() {
                 const whatsapp=construirLinkWhatsapp(String(c.telefono??''))
                 const iniciales=(c.nombre||'?').trim().split(/\s+/).filter(Boolean).slice(0,2).map(n=>n.charAt(0).toUpperCase()).join('')||'?'
                 return <li key={c.id} className="flex items-center gap-2 px-3 py-2.5">
+                  <button type="button" disabled={!c.fotoUrl} aria-label={'Ampliar foto de '+c.nombre} onClick={()=>setFotoAmpliada({url:c.fotoUrl,titulo:c.nombre})} className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-brand/10 bg-brand-soft text-sm font-extrabold text-brand">
+                    {iniciales}{c.fotoUrl&&<img src={c.fotoUrl} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={e=>{e.currentTarget.style.display='none'}}/>}
+                  </button>
                   <Link to={'/clientes/'+c.id} state={{volverVista:pantalla==='solicitudes'?'solicitudes':'clientes',volverBusqueda:busqueda}} className="flex min-w-0 flex-1 items-center gap-3 py-1">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-brand/10 bg-brand-soft text-sm font-extrabold text-brand">{c.fotoUrl?<img src={c.fotoUrl} alt="" loading="lazy" className="h-full w-full object-cover" onError={e=>{e.currentTarget.style.display='none'}}/>:iniciales}</span>
                     <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold leading-snug text-ink">{c.nombre||'Sin nombre'}</span><span className="mt-1 block"><EtiquetaEstadoCliente estado={c.estado}/></span></span>
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4 shrink-0 text-ink-soft"><path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round"/></svg>
                   </Link>
@@ -189,6 +193,7 @@ export default function DashboardComisionista() {
         </section>}
       </main>
 
+      {fotoAmpliada&&<VisorFoto url={fotoAmpliada.url} titulo={fotoAmpliada.titulo} onCerrar={()=>setFotoAmpliada(null)}/>}
       {clientePrestamo && pantalla==='nuevo-prestamo' && clientePrestamo.comisionistaId===usuarioAuth?.uid && (
         <RegistroPrestamo key={clientePrestamo.id} clienteId={clientePrestamo.id}
           onCerrar={()=>setClientePrestamo(null)}
