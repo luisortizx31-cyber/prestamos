@@ -8,6 +8,7 @@ import { EtiquetaEstadoCliente } from '../shared/EtiquetaEstadoCliente'
 import { construirLinkWhatsapp } from '../../utils/whatsapp'
 import { WhatsappIcon } from '../shared/WhatsappIcon'
 import RegistroCliente from './RegistroCliente'
+import { AvatarBusqueda } from '../shared/AvatarBusqueda'
 import { VisorFoto } from '../shared/VisorFoto'
 import RegistroPrestamo from './RegistroPrestamo'
 import CentroVencimientos from '../maestro/CentroVencimientos'
@@ -123,7 +124,7 @@ export default function DashboardComisionista() {
           <div className="mb-4 rounded-2xl border border-line bg-surface p-3 shadow-sm">
             <label className="text-xs font-bold text-ink-soft">Buscar en mi cartera</label>
             <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="DNI, nombre o celular" className="mt-2 w-full rounded-xl border border-line bg-paper p-3 text-sm"/>
-            {busqueda.trim().length>=2&&<div className="mt-2 divide-y divide-line">{clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>String(v??'').toLowerCase().includes(busqueda.trim().toLowerCase()))).slice(0,8).map(c=><Link key={c.id} to={'/clientes/'+c.id} state={{volverVista:pantalla==='solicitudes'?'solicitudes':'clientes',volverBusqueda:busqueda}} className="block py-2 text-sm font-semibold text-brand">{c.nombre} ›</Link>)}<button type="button" onClick={()=>{setPantalla('clientes')}} className="py-2 text-xs font-semibold text-brand">Ver todos los resultados</button></div>}
+            {busqueda.trim().length>=2&&<div className="mt-2 divide-y divide-line">{clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>String(v??'').toLowerCase().includes(busqueda.trim().toLowerCase()))).slice(0,8).map(c=><div key={c.id} className="flex items-center gap-3 py-2.5"><AvatarBusqueda cliente={c} onVer={setFotoAmpliada}/><Link to={'/clientes/'+c.id} state={{volverVista:'clientes',volverBusqueda:busqueda}} className="flex min-w-0 flex-1 items-center gap-2"><span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold text-ink">{c.nombre||'Sin nombre'}</span><span className="mt-1 block"><EtiquetaEstadoCliente estado={c.estado}/></span></span><span className="text-ink-soft">›</span></Link></div>)}<button type="button" onClick={()=>{setPantalla('clientes')}} className="py-2 text-xs font-semibold text-brand">Ver todos los resultados</button></div>}
           </div>
           <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera resumen onAbrir={()=>setPantalla('vencimientos')}/>
           {!cargando&&<div className="mb-4 rounded-2xl border border-line bg-surface p-4"><p className="text-xs text-ink-soft">Monto total prestado</p><p className="money text-xl font-extrabold text-brand">S/ {totalPrestado.toFixed(2)}</p></div>}

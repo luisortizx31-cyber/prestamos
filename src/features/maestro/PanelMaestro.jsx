@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AvatarBusqueda } from '../shared/AvatarBusqueda'
+import { VisorFoto } from '../shared/VisorFoto'
 import { collection, collectionGroup, query, where, onSnapshot, getDocs } from 'firebase/firestore'
 import { db } from '../../config/firebase'
 import { logout } from '../../services/authService'
@@ -37,6 +39,7 @@ function normalizarBusqueda(valor) {
 
 function BuscadorGlobalClientes({ maestroId }) {
   const [texto, setTexto] = useState('')
+  const [fotoAmpliada,setFotoAmpliada]=useState(null)
   const [datos, setDatos] = useState(null)
   const [error, setError] = useState(false)
   const [intento, setIntento] = useState(0)
@@ -56,7 +59,7 @@ function BuscadorGlobalClientes({ maestroId }) {
       const nombres = new Map(usuarios.docs.map(d => [d.id, d.data().nombre]))
       setDatos(clientes.docs.map(d => {
         const cl = d.data()
-        return { id: d.id, nombre: cl.nombre, dni: cl.dni, telefono: cl.telefono,
+        return { id: d.id, nombre: cl.nombre, dni: cl.dni, telefono: cl.telefono, fotoUrl: cl.fotoUrl,
           comisionista: cl.comisionistaId === maestroId ? 'Mi cartera (Maestro)' : nombres.get(cl.comisionistaId) || 'Comisionista no identificado' }
       }))
     }).catch(() => { if (vigente) setError(true) })
@@ -87,18 +90,17 @@ function BuscadorGlobalClientes({ maestroId }) {
       {buscar && datos && !error && <>
         <p role="status" className="mt-3 text-xs text-ink-soft">{resultados.length} resultado(s)</p>
         <div className="mt-2 divide-y divide-line">
-          {resultados.slice(0,limite).map(cl => <Link key={cl.id} to={'/clientes/'+cl.id} className="flex items-center justify-between gap-2 py-3">
-            <div className="min-w-0">
-              <p className="font-semibold text-ink break-words">{cl.nombre || 'Sin nombre'}</p>
-              <p className="text-xs text-ink-soft">DNI: {cl.dni || '—'} · Cel: {cl.telefono || '—'}</p>
-              <p className="mt-1 text-xs font-semibold text-brand">Comisionista: {cl.comisionista}</p>
-            </div>
-            <span className="text-ink-soft" aria-hidden="true">›</span>
-          </Link>)}
+          {resultados.slice(0,limite).map(cl => <div key={cl.id} className="flex items-center gap-3 py-3">
+            <AvatarBusqueda cliente={cl} onVer={setFotoAmpliada}/>
+            <Link to={'/clientes/'+cl.id} className="flex min-w-0 flex-1 items-center justify-between gap-2">
+              <div className="min-w-0"><p className="break-words font-semibold text-ink">{cl.nombre || 'Sin nombre'}</p><p className="mt-1 text-xs font-semibold text-brand">Comisionista: {cl.comisionista}</p></div>
+              <span className="text-ink-soft" aria-hidden="true">›</span>
+            </Link></div>)}
         </div>
         {!resultados.length && <p className="py-3 text-sm text-ink-soft">No se encontraron clientes.</p>}
         {resultados.length > limite && <button type="button" className="mt-2 text-sm font-semibold text-brand" onClick={()=>setLimite(n=>n+20)}>Ver más resultados</button>}
       </>}
+      {fotoAmpliada&&<VisorFoto url={fotoAmpliada.url} titulo={fotoAmpliada.titulo} onCerrar={()=>setFotoAmpliada(null)}/>}
     </section>
   )
 }
