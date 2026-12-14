@@ -118,15 +118,15 @@ export default function DashboardComisionista() {
           <div className="mb-4 rounded-2xl border border-line bg-surface p-3 shadow-sm">
             <label className="text-xs font-bold text-ink-soft">Buscar en mi cartera</label>
             <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="DNI, nombre o celular" className="mt-2 w-full rounded-xl border border-line bg-paper p-3 text-sm"/>
-            {busqueda.trim().length>=2&&<div className="mt-2 divide-y divide-line">{clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>String(v??'').toLowerCase().includes(busqueda.trim().toLowerCase()))).slice(0,8).map(c=><Link key={c.id} to={'/clientes/'+c.id} className="block py-2 text-sm font-semibold text-brand">{c.nombre} ›</Link>)}<button type="button" onClick={()=>{setVista('todos');setPantalla('clientes')}} className="py-2 text-xs font-semibold text-brand">Ver todos los resultados</button></div>}
+            {busqueda.trim().length>=2&&<div className="mt-2 divide-y divide-line">{clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>String(v??'').toLowerCase().includes(busqueda.trim().toLowerCase()))).slice(0,8).map(c=><Link key={c.id} to={'/clientes/'+c.id} className="block py-2 text-sm font-semibold text-brand">{c.nombre} ›</Link>)}<button type="button" onClick={()=>{setVista('todos');setFiltroEstado('');setPantalla('clientes')}} className="py-2 text-xs font-semibold text-brand">Ver todos los resultados</button></div>}
           </div>
           <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera resumen onAbrir={()=>setPantalla('vencimientos')}/>
           {!cargando&&<div className="mb-4 rounded-2xl border border-line bg-surface p-4"><p className="text-xs text-ink-soft">Monto total prestado</p><p className="money text-xl font-extrabold text-brand">S/ {totalPrestado.toFixed(2)}</p></div>}
           <div className="grid grid-cols-2 gap-3">
             {[
-              ['👥','Mis clientes',()=>{setVista('todos');setBusqueda('');setPantalla('clientes')}],
+              ['👥','Mis clientes',()=>{setVista('todos');setBusqueda('');setFiltroEstado('');setExpandido(false);setPantalla('clientes')}],
               ['➕','Nuevo cliente',()=>setModalNuevoCliente(true)],
-              ['📝','Solicitudes ('+clientesConPendiente.size+')',()=>{setBusqueda('');setVista('pendientes');setPantalla('clientes')}],
+              ['📝','Solicitudes ('+clientesConPendiente.size+')',()=>{setBusqueda('');setFiltroEstado('');setVista('pendientes');setPantalla('clientes')}],
             ].map(([icon,label,accion])=><button key={label} type="button" onClick={accion} className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm"><span className="text-2xl">{icon}</span><span className="text-sm font-bold">{label}</span></button>)}
             <Link to="/checklist-dia" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">📋</span><span className="text-sm font-bold">Cobros del día</span></Link>
             <Link to="/cambiar-pin" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">⚙️</span><span className="text-sm font-bold">Cambiar PIN</span></Link>
@@ -134,26 +134,8 @@ export default function DashboardComisionista() {
         </>}
         {pantalla==='vencimientos' && <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera />}
         {pantalla==='clientes' && <>
-        <Link
-          to="/checklist-dia"
-          className="mb-5 flex items-center justify-between rounded-2xl bg-brand p-4 text-white active:scale-[0.99] transition-transform"
-        >
-          <div>
-            <p className="text-xs uppercase tracking-wide text-white/70">Tu dia</p>
-            <p className="font-semibold">Ver checklist del dia</p>
-          </div>
-          <span className="text-xl">→</span>
-        </Link>
-
-        {!cargando && (
-          <div className="mb-5 rounded-2xl border border-line bg-surface p-4">
-            <p className="text-xs uppercase tracking-wide text-ink-soft">Monto total prestado</p>
-            <p className="money text-2xl font-bold text-brand">S/ {totalPrestado.toFixed(2)}</p>
-          </div>
-        )}
-
         <div className="mb-3 flex items-center justify-between">
-          <p className="text-sm text-ink-soft">{clientes.length} cliente{clientes.length !== 1 ? 's' : ''}</p>
+          <div className="min-w-0"><h2 className="text-xl font-extrabold text-ink">Mis clientes</h2><p className="text-xs text-ink-soft">{cargando?'Cargando cartera…':clientes.length+' clientes registrados'}</p></div>
           <button
             type="button"
             onClick={() => setModalNuevoCliente(true)}
@@ -182,21 +164,21 @@ export default function DashboardComisionista() {
                   vista === 'pendientes' ? 'bg-brand text-white' : 'text-ink-soft'
                 }`}
               >
-                Pendientes ({clientesConPendiente.size})
+                Solicitudes ({clientesConPendiente.size})
               </button>
             </div>
 
             <input
               type="search"
               value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
+              onChange={(e) => {setBusqueda(e.target.value);setExpandido(false)}}
               placeholder="Buscar por nombre, DNI o celular…"
               className="mb-3 w-full rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-soft/60 outline-none focus-visible:border-brand"
             />
 
             <select
               value={filtroEstado}
-              onChange={(e) => setFiltroEstado(e.target.value)}
+              onChange={(e) => {setFiltroEstado(e.target.value);setExpandido(false)}}
               className="mb-4 w-full rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-ink outline-none focus-visible:border-brand"
             >
               <option value="">Todos los estados</option>
@@ -248,9 +230,9 @@ export default function DashboardComisionista() {
           // La pestaña "Pendientes" siempre muestra todos - plegarlos detras
           // de un acordeon iria justo en contra del motivo de esta pestaña.
           const hayMasDeTres =
-            vista === 'todos' && !busqueda.trim() && !filtroEstado && clientesFiltrados.length > 3
+            clientesFiltrados.length > 15
           const clientesVisibles =
-            hayMasDeTres && !expandido ? clientesFiltrados.slice(0, 3) : clientesFiltrados
+            hayMasDeTres && !expandido ? clientesFiltrados.slice(0, 15) : clientesFiltrados
 
           return (
             <>
@@ -262,11 +244,11 @@ export default function DashboardComisionista() {
                     <li key={c.id} className="flex items-center gap-2">
                       <Link
                         to={`/clientes/${c.id}`}
-                        className={`flex flex-1 min-w-0 items-center justify-between rounded-2xl border border-line border-l-4 p-4 active:bg-paper transition-colors ${
+                        className={`flex flex-1 min-w-0 items-center justify-between rounded-xl border border-line border-l-4 bg-surface p-3 gap-2 active:bg-paper transition-colors ${
                           ESTADO_CLIENTE_STYLES[c.estado]?.border || ''
-                        } ${ESTADO_CLIENTE_STYLES[c.estado]?.bg || 'bg-surface'}`}
+                        } `}
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="flex items-center gap-1.5 min-w-0 font-medium text-ink">
                             {clientesConPendiente.has(c.id) && (
                               <span
@@ -274,11 +256,11 @@ export default function DashboardComisionista() {
                                 title="Tiene una solicitud pendiente de aprobacion"
                               />
                             )}
-                            <span className="truncate">{c.nombre}</span>
+                            <span className="break-words">{c.nombre}</span>
                           </p>
                           <p className="text-sm text-ink-soft">DNI {c.dni}</p>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-1">
                           <EtiquetaEstadoCliente estado={c.estado} />
                           <span className="text-ink-soft text-lg">›</span>
                         </div>
@@ -293,7 +275,7 @@ export default function DashboardComisionista() {
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
                           aria-label={`Ubicar a ${c.nombre} por WhatsApp`}
-                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-success/30 bg-success-soft text-success active:scale-95 transition-transform"
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-success/30 bg-success-soft text-success active:scale-95 transition-transform"
                         >
                           <WhatsappIcon className="h-6 w-6" />
                         </a>
@@ -309,7 +291,7 @@ export default function DashboardComisionista() {
                   onClick={() => setExpandido((v) => !v)}
                   className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-surface py-2.5 text-sm font-medium text-ink-soft active:scale-[0.99] transition-transform"
                 >
-                  {expandido ? 'Ver menos' : `Ver ${clientesFiltrados.length - 3} mas`}
+                  {expandido ? 'Ver menos' : `Ver ${clientesFiltrados.length - 15} mas`}
                   <span className={`text-xs transition-transform ${expandido ? 'rotate-180' : ''}`}>
                     ▼
                   </span>
