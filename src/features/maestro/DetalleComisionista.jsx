@@ -91,32 +91,38 @@ export default function DetalleComisionista() {
 
   return (
     <div className="min-h-screen bg-paper pb-10">
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-4">
-        <button onClick={() => navigate(-1)} className="text-xl leading-none text-ink-soft">
-          ←
-        </button>
-        <div className="flex-1 min-w-0">
-          <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">
-            Comisionista
-          </p>
-          <h1 className="text-lg font-semibold text-ink truncate">
-            {comisionista?.nombre || 'Sin nombre'}
-          </h1>
-        </div>
-        {construirLinkWhatsapp(comisionista?.telefono) && (
-          <a
-            href={construirLinkWhatsapp(comisionista?.telefono)}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Escribir a ${comisionista?.nombre} por WhatsApp`}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-success/30 bg-success-soft text-success active:scale-95 transition-transform"
-          >
-            <WhatsappIcon className="h-5 w-5" />
-          </a>
-        )}
-      </header>
-
-      <main className="mx-auto max-w-2xl px-4 py-6">
+      <main className="mx-auto max-w-2xl p-4 space-y-4">
+        <button type="button" onClick={() => navigate(-1)} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">← Volver</button>
+        <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
+          <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Comisionista</p>
+          </div>
+          <div className="relative z-10 -mt-12 flex flex-col items-center px-4 pb-4 text-center">
+            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-surface bg-paper shadow-md">
+              {comisionista?.fotoUrl ? <img src={comisionista.fotoUrl} alt={comisionista.nombre} className="h-full w-full object-cover" /> : <span className="text-3xl font-extrabold text-ink-soft">{(comisionista?.nombre || '?').trim().charAt(0).toUpperCase()}</span>}
+            </div>
+            <h1 className="mt-2 break-words text-xl font-extrabold text-ink">{comisionista?.nombre || 'Sin nombre'}</h1>
+            {comisionista && <span className={'mt-2 rounded-full px-2.5 py-1 text-xs font-bold ' + (comisionista.activo === false ? 'bg-danger-soft text-danger' : 'bg-success-soft text-success')}>{comisionista.activo === false ? 'Inactivo' : 'Activo'}</span>}
+          </div>
+        </section>
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+          <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Contacto</h2>
+          {comisionista?.telefono ? <>
+            <p className="money mb-3 text-lg font-bold text-ink">📱 {comisionista.telefono}</p>
+            <div className="grid grid-cols-2 gap-2">
+              {construirLinkWhatsapp(comisionista.telefono) && <a href={construirLinkWhatsapp(comisionista.telefono)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 rounded-xl bg-success py-3 text-center text-sm font-bold text-white"><WhatsappIcon className="h-4 w-4" /> WhatsApp</a>}
+              <a href={'tel:' + String(comisionista.telefono).replace(/[^\d+]/g, '')} className="rounded-xl border border-line bg-paper py-3 text-center text-sm font-bold text-ink">📞 Llamar</a>
+            </div>
+          </> : <p className="text-sm text-ink-soft">Sin celular registrado.</p>}
+        </section>
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+          <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Datos personales</h2>
+          <dl className="divide-y divide-line text-sm">
+            {[['DNI',comisionista?.dni],['Dirección',comisionista?.direccion],['Fecha de registro',comisionista?.creadoEn?.toDate ? comisionista.creadoEn.toDate().toLocaleDateString('es-PE') : null]].map(([label,valor])=><div key={label} className="flex items-start justify-between gap-3 py-2.5"><dt className="text-ink-soft">{label}</dt><dd className="min-w-0 break-words text-right font-bold text-ink">{valor || '—'}</dd></div>)}
+          </dl>
+        </section>
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+          <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Resumen financiero</h2>
         <div className="mb-6 grid grid-cols-2 gap-3">
           <div className="rounded-2xl border border-line bg-surface p-4">
             <p className="text-xs text-ink-soft">Total prestado</p>
@@ -132,6 +138,8 @@ export default function DetalleComisionista() {
           </div>
         </div>
 
+        </section>
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
         <p className="mb-3 text-sm font-semibold text-ink">
           {clientes.length} cliente{clientes.length !== 1 ? 's' : ''} ·{' '}
           {prestamos.length} prestamo{prestamos.length !== 1 ? 's' : ''}
@@ -142,7 +150,7 @@ export default function DetalleComisionista() {
           <button
             onClick={() => setVista('clientes')}
             className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
-              vista === 'clientes' ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft'
+              vista === 'clientes' ? 'bg-brand text-white shadow-sm' : 'text-ink-soft'
             }`}
           >
             Clientes
@@ -150,7 +158,7 @@ export default function DetalleComisionista() {
           <button
             onClick={() => setVista('prestamos')}
             className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
-              vista === 'prestamos' ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft'
+              vista === 'prestamos' ? 'bg-brand text-white shadow-sm' : 'text-ink-soft'
             }`}
           >
             Prestamos
@@ -203,6 +211,7 @@ export default function DetalleComisionista() {
         {vista === 'prestamos' && (
           <PrestamosDelComisionista prestamos={prestamos} clientes={clientes} />
         )}
+        </section>
       </main>
     </div>
   )
