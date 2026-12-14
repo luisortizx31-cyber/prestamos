@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { collection, collectionGroup, query, where, onSnapshot } from 'firebase/firestore'
+import { collection, collectionGroup, query, where, onSnapshot, doc, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db } from '../../config/firebase'
 import { ESTADO_CUOTA, solicitudEstaAprobada } from '../../models/prestamo'
 
@@ -34,6 +34,41 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
   const [limite,setLimite]=useState(15)
   const [mensaje,setMensaje]=useState(null)
   const [aviso,setAviso]=useState('')
+  const [contactos,setContactos]=useState({})
+  const [estadoContactos,setEstadoContactos]=useState('cargando')
+  const [filtroContacto,setFiltroContacto]=useState('todos')
+  const [guardando,setGuardando]=useState(false)
+  const [abiertoWhatsapp,setAbiertoWhatsapp]=useState(false)
+  const [historial,setHistorial]=useState(false)
+  useEffect(()=>{
+    if(resumen||!maestroId)return
+    return onSnapshot(collection(db,'usuarios',maestroId,'recordatorios'), snap=>{
+      setContactos(Object.fromEntries(snap.docs.map(d=>[d.id,d.data()])))
+      setEstadoContactos('listo')
+    },()=>setEstadoContactos('error'))
+  },[maestroId,resumen])
+  const fechaContacto=v=>v?.toDate ? v.toDate().toLocaleString('es-PE',{timeZone:'America/Lima',dateStyle:'short',timeStyle:'short'}) : 'Registrando…'
+  const contacto=f=>contactos[f.id]
+  const cubiertas=f=>f.cuotas.every(c=>(contacto(f)?.cuotas||[]).includes(c.prestamo+'/'+c.id+'/'+c.fecha))
+  const contactadoHoy=f=>dia(contacto(f)?.ultimoEnvio)===hoy && cubiertas(f)
+  const estadoFila=f=>estadoContactos!=='listo'?'Sin verificar':contactadoHoy(f)?'Enviado hoy':contacto(f)?.ultimoEnvio?'Contactado antes':'Pendiente'
+  async function registrarEnvio(){
+    if(!actual||error||estadoContactos!=='listo'||guardando||!abiertoWhatsapp)return
+    setGuardando(true)
+    try{
+      const referencia=doc(db,'usuarios',maestroId,'recordatorios',actual.id)
+      const cuotas=actual.cuotas.map(c=>c.prestamo+'/'+c.id+'/'+c.fecha)
+      await runTransaction(db,async tx=>{
+        const snap=await tx.get(referencia)
+        const anterior=snap.data()||{}
+        const evento={fecha:new Date(),grupo:actual.g,cuotas}
+        tx.set(referencia,{ultimoEnvio:serverTimestamp(),total:(anterior.total||0)+1,cuotas:dia(anterior.ultimoEnvio)===hoy?[...new Set([...(anterior.cuotas||[]),...cuotas])]:cuotas,historial:[evento,...(anterior.historial||[])].slice(0,30)})
+      })
+      setAbiertoWhatsapp(false)
+      setAviso('Envío confirmado por ti y registrado.')
+    }catch{setAviso('No se pudo registrar el envío. Revisa los permisos de Firebase y vuelve a intentar.')}
+    finally{setGuardando(false)}
+  }
   useEffect(()=>{
     const t=setInterval(()=>setHoy(dia(new Date())),30000)
     return ()=>clearInterval(t)
@@ -81,7 +116,7 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
   },[fuentes,listo,hoy,filtro,maestroId])
   const normalizar = v => String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
   const termino=normalizar(busqueda)
-  const visibles=filas.filter(f=>f.g===vista && (!termino || [f.nombre,f.dni,f.telefono,f.comisionista].some(v=>normalizar(v).includes(termino)))).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
+  const visibles=filas.filter(f=>f.g===vista && (filtroContacto==='todos'||(estadoContactos==='listo'&&(filtroContacto==='enviados'?contactadoHoy(f):!contactadoHoy(f)))) && (!termino || [f.nombre,f.dni,f.telefono,f.comisionista].some(v=>normalizar(v).includes(termino)))).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
   const vencidos=filas.filter(f=>['leve','medio','grave'].includes(f.g))
   const cantidadVencidos=new Set(vencidos.map(f=>f.id)).size
   const saldoVencido=vencidos.reduce((s,f)=>s+f.saldo,0)
@@ -91,7 +126,7 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
     const periodo=f.atraso>0?'presenta '+f.atraso+' día(s) de atraso en su cuota más antigua':f.atraso===0?'tiene cuota(s) con vencimiento hoy':'tiene cuota(s) próximas a vencer'
     const detalle=f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)+': '+soles(c.saldo)).join('\n')
     setMensaje({id:f.id,g:f.g,texto:'Hola, '+f.nombre+'. Le informamos que '+periodo+'.\n'+detalle+'\nSaldo de estas cuotas: '+soles(f.saldo)+'. Si ya realizó un pago, por favor contacte a su asesor para verificarlo. Gracias.'})
-    setAviso('')
+    setAviso('');setAbiertoWhatsapp(false);setHistorial(false)
   }
   const actual=mensaje&&filas.find(f=>f.id===mensaje.id&&f.g===mensaje.g)
   const celular = String(actual?.telefono ?? '').replace(/\D/g,'')
@@ -115,15 +150,17 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
       <div className="divide-y divide-line rounded-xl border border-line">{GRUPOS.map(g=>{const items=filas.filter(f=>f.g===g.id);return <button type="button" key={g.id} aria-pressed={vista===g.id} onClick={()=>{setVista(g.id);setLimite(15);setMensaje(null);setExpandido(null)}} className={'flex w-full items-center gap-2 px-3 py-3 text-left '+(vista===g.id?'bg-brand-soft':'bg-surface')}><span className={'h-3 w-3 shrink-0 rounded-full '+g.tono.split(' ')[0]}/><span className="min-w-0 flex-1 text-sm font-semibold text-ink">{g.label}</span><span className="text-right"><span className="block text-sm font-bold text-ink">{items.length}</span><span className="money text-[10px] text-ink-soft">{soles(items.reduce((s,f)=>s+f.saldo,0))}</span></span><span className="text-ink-soft">›</span></button>})}</div>
       <p className="text-xs text-ink-soft">Los clientes pueden aparecer en más de un grupo si tienen varias cuotas. Se muestra el saldo pendiente de cada grupo, descontando abonos registrados.</p>
       <div className="grid gap-2"><input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimite(15);setExpandido(null)}} placeholder="Buscar por nombre, DNI o celular" className="w-full rounded-xl border border-line bg-paper p-3 text-sm"/><select aria-label="Ordenar clientes" value={orden} onChange={e=>{setOrden(e.target.value);setLimite(15)}} className="w-full rounded-xl border border-line bg-paper p-2 text-sm"><option value="atraso">Ordenar por antigüedad</option><option value="saldo">Mayor saldo pendiente</option><option value="nombre">Nombre (A–Z)</option></select></div>
+      {estadoContactos==='error'&&<p className="text-xs text-danger">Historial no disponible: faltan permisos de Firebase.</p>}
+      <div className="flex flex-wrap gap-2">{[['todos','Todos'],['pendientes','Pendientes hoy'],['enviados','Enviados hoy']].map(([id,label])=><button key={id} disabled={id!=='todos'&&estadoContactos!=='listo'} onClick={()=>{setFiltroContacto(id);setLimite(15);setExpandido(null)}} className={'rounded-lg border px-3 py-2 text-xs font-bold '+(filtroContacto===id?'bg-brand text-white border-brand':'border-line bg-surface text-ink')}>{label}</button>)}</div>
       <h3 className="border-t border-line pt-3 text-sm font-bold">{GRUPOS.find(g=>g.id===vista)?.label} · {visibles.length} clientes</h3>
       {!visibles.length&&<p className="rounded-xl bg-paper p-3 text-sm text-ink-soft">No hay clientes en esta categoría.</p>}
       <div className="divide-y divide-line">{visibles.slice(0,limite).map(f=><article key={f.id} className="py-2">
         <button type="button" aria-expanded={expandido===f.id} onClick={()=>setExpandido(expandido===f.id?null:f.id)} className="flex w-full items-center gap-2 py-2 text-left">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper font-bold text-brand">{f.nombre.charAt(0).toUpperCase()}</span>
-          <span className="min-w-0 flex-1"><span className="block break-words text-sm font-bold text-ink">{f.nombre}</span><span className={'block text-xs '+(f.atraso>0?'text-danger':'text-ink-soft')}>{f.atraso>0?f.atraso+' días de atraso':f.atraso===0?'Vence hoy':'Vence en '+(-f.atraso)+' días'}</span></span>
+          <span className="min-w-0 flex-1"><span className="block break-words text-sm font-bold text-ink">{f.nombre}</span><span className={'block text-xs '+(f.atraso>0?'text-danger':'text-ink-soft')}>{f.atraso>0?f.atraso+' días de atraso':f.atraso===0?'Vence hoy':'Vence en '+(-f.atraso)+' días'}</span><span className={'mt-1 block text-xs font-bold '+(contactadoHoy(f)?'text-success':'text-ink-soft')}>{estadoFila(f)}</span></span>
           <span className="money shrink-0 text-xs font-bold">{soles(f.saldo)}</span><span className="text-ink-soft">{expandido===f.id?'⌃':'⌄'}</span>
         </button>
-        {expandido===f.id&&<div className="mt-2 space-y-2 rounded-xl bg-paper p-3"><p className="text-xs text-ink-soft">{f.comisionista} · {f.cuotas.length} cuota(s)</p><p className="text-xs text-ink-soft">Fechas: {f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)).join(' · ')}</p><div className="grid grid-cols-2 gap-2"><Link to={'/clientes/'+f.id} className="rounded-lg border border-line bg-surface py-2 text-center text-xs font-bold text-brand">Ver ficha</Link><button type="button" onClick={()=>preparar(f)} className="rounded-lg bg-brand py-2 text-xs font-bold text-white">Recordatorio</button></div></div>}
+        {expandido===f.id&&<div className="mt-2 space-y-2 rounded-xl bg-paper p-3"><p className="text-xs text-ink-soft">{f.comisionista} · {f.cuotas.length} cuota(s)</p><p className="text-xs text-ink-soft">Fechas: {f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)).join(' · ')}</p><div className="grid grid-cols-2 gap-2"><Link to={'/clientes/'+f.id} className="rounded-lg border border-line bg-surface py-2 text-center text-xs font-bold text-brand">Ver ficha</Link><button type="button" onClick={()=>preparar(f)} className="rounded-lg bg-brand py-2 text-xs font-bold text-white">{contacto(f)?.ultimoEnvio?'Reenviar recordatorio':'Recordatorio'}</button></div>{contacto(f)?.ultimoEnvio&&<p className="text-xs text-ink-soft">Último envío confirmado: {fechaContacto(contacto(f).ultimoEnvio)} · {contacto(f).total} aviso(s)</p>}</div>}
       </article>)}</div>
       {visibles.length>limite&&<button type="button" onClick={()=>setLimite(n=>n+15)} className="w-full rounded-xl border border-line p-2 text-sm">Ver más clientes</button>}
     </>}
@@ -131,10 +168,12 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
       <div className="flex justify-between"><h3 className="font-bold">Recordatorio de cuota</h3><button type="button" onClick={()=>setMensaje(null)}>Cerrar ✕</button></div>
       {!actual||error ? <p className="text-sm text-danger">La cuota cambió o no se pudo verificar. Cierra y vuelve a consultar.</p> : <>
         <p className="text-sm font-semibold">{actual.nombre}</p><p className="text-xs text-ink-soft">Celular: {actual.telefono||'Sin celular registrado'}</p>
+        {contacto(actual)?.ultimoEnvio&&<div className="rounded-xl bg-brand-soft p-3 text-xs text-brand"><p className="font-bold">{estadoFila(actual)}</p><p>Último envío confirmado: {fechaContacto(contacto(actual).ultimoEnvio)}</p><button type="button" onClick={()=>setHistorial(!historial)} className="mt-2 underline">{historial?'Ocultar historial':'Ver historial'}</button>{historial&&<ul className="mt-2 space-y-1">{(contacto(actual).historial||[]).map((h,i)=><li key={i}>{fechaContacto(h.fecha)} · {GRUPOS.find(g=>g.id===h.grupo)?.label}</li>)}</ul>}</div>}
         <textarea value={mensaje.texto} onChange={e=>setMensaje({...mensaje,texto:e.target.value})} rows={8} className="w-full rounded-xl border border-line bg-surface p-3 text-sm"/>
         <button type="button" onClick={()=>preparar(actual)} className="text-xs font-semibold text-brand underline">Regenerar con saldo actual</button>
-        {numeroWhatsApp && mensaje.texto.trim() ? <a href={'https://wa.me/'+numeroWhatsApp+'?text='+encodeURIComponent(mensaje.texto)} target="_blank" rel="noopener noreferrer" onClick={()=>setAviso('WhatsApp abierto. Confirma el envío allí; la aplicación no verifica la entrega.')} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#198754] py-3 font-bold text-white">💬 Abrir WhatsApp</a> : <p className="rounded-lg border border-line p-2 text-xs text-ink-soft">{!numeroWhatsApp?'Registra un celular peruano válido para abrir WhatsApp.':'Escribe un mensaje para continuar.'}</p>}
+        {numeroWhatsApp && mensaje.texto.trim() ? <a href={'https://wa.me/'+numeroWhatsApp+'?text='+encodeURIComponent(mensaje.texto)} target="_blank" rel="noopener noreferrer" onClick={e=>{if(contactadoHoy(actual)&&!window.confirm('Ya registraste un aviso para estas cuotas hoy. ¿Deseas abrir WhatsApp nuevamente?')){e.preventDefault();return}setAbiertoWhatsapp(true);setAviso('Cuando regreses, confirma si realmente enviaste el mensaje.')}} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#198754] py-3 font-bold text-white">💬 {contacto(actual)?.ultimoEnvio?'Reenviar por WhatsApp':'Abrir WhatsApp'}</a> : <p className="rounded-lg border border-line p-2 text-xs text-ink-soft">{!numeroWhatsApp?'Registra un celular peruano válido para abrir WhatsApp.':'Escribe un mensaje para continuar.'}</p>}
         <button type="button" disabled={!mensaje.texto.trim()} onClick={async()=>{try{await navigator.clipboard.writeText(mensaje.texto);setAviso('Mensaje copiado. No se ha enviado.')}catch{setAviso('No se pudo copiar. Selecciona el texto manualmente.')}}} className="w-full rounded-xl bg-brand py-3 font-bold text-white disabled:opacity-50">Copiar mensaje</button>
+        {abiertoWhatsapp&&<div className="rounded-xl border border-brand/30 bg-brand-soft p-3 space-y-2"><p className="text-sm font-bold text-brand">¿Enviaste el mensaje en WhatsApp?</p><button type="button" disabled={guardando||estadoContactos!=='listo'} onClick={registrarEnvio} className="w-full rounded-xl bg-brand py-3 text-sm font-bold text-white disabled:opacity-50">{guardando?'Registrando…':'✓ Sí, confirmar envío'}</button><button type="button" disabled={guardando} onClick={()=>{setAbiertoWhatsapp(false);setAviso('No se registró ningún envío.')}} className="w-full rounded-xl border border-line py-2 text-sm">No lo envié</button>{estadoContactos!=='listo'&&<p className="text-xs text-danger">No se puede guardar hasta habilitar el historial en Firebase.</p>}</div>}
         <p className="text-xs text-ink-soft">Revisa el saldo antes de contactar. Usa únicamente un canal autorizado, con consentimiento y en horarios permitidos. WhatsApp se abre con el mensaje preparado; debes confirmar el envío manualmente. Su uso está sujeto a las políticas de WhatsApp sobre cobranzas.</p>
         {aviso&&<p role="status" className="text-xs text-brand">{aviso}</p>}
       </>}
