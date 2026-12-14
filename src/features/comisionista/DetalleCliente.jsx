@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { doc, getDoc, collection, query, where, onSnapshot } from 'firebase/firestore'
-import { db } from '../../config/firebase'
+import { db, storage } from '../../config/firebase'
+import { ref, list, getDownloadURL, uploadBytes } from 'firebase/storage'
+import { actualizarFotosDni } from '../../services/clientesService'
+import { comprimirImagen } from '../../utils/imageCompress'
 import { listarPrestamosPorCliente } from '../../services/prestamosService'
 import { recalcularEstadoCliente } from '../../services/clienteEstadoService'
 import { EtiquetaEstadoCliente } from '../shared/EtiquetaEstadoCliente'
@@ -45,9 +48,6 @@ export default function DetalleCliente() {
   // suyo, primero se le pide reconfirmar su PIN (ver
   // ConfirmarClaveMaestro.jsx) — esto guarda la accion en espera.
   const [confirmacionPendiente, setConfirmacionPendiente] = useState(null) // { accion, cuota, prestamoId }
-  // Las fotos del DNI no se cargan hasta que el usuario las pide -
-  // evita gastar ancho de banda/lecturas de Storage en cada visita.
-  const [verFotosDni, setVerFotosDni] = useState(false)
   // Separa los prestamos ya cancelados (pagados por completo) de los
   // demas, para que no se mezclen en la misma lista.
   const [vistaPrestamos, setVistaPrestamos] = useState('activos') // 'activos' | 'renovados' | 'cancelados' | 'rechazados'
@@ -210,45 +210,7 @@ export default function DetalleCliente() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
-          <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Documentos</h2>
-          {!(cliente.dniFrenteUrl || cliente.dniReversoUrl) && <p className="text-sm text-ink-soft">Sin documentos de identidad registrados.</p>}
-            {(cliente.dniFrenteUrl || cliente.dniReversoUrl) && (
-              <div className="pt-2">
-                {verFotosDni ? (
-                  <div className="grid grid-cols-2 gap-3">
-                    {cliente.dniFrenteUrl && (
-                      <a href={cliente.dniFrenteUrl} target="_blank" rel="noopener noreferrer">
-                        <img
-                          src={cliente.dniFrenteUrl}
-                          alt="DNI frente"
-                          className="aspect-[4/3] w-full rounded-lg border border-line object-cover"
-                        />
-                      </a>
-                    )}
-                    {cliente.dniReversoUrl && (
-                      <a href={cliente.dniReversoUrl} target="_blank" rel="noopener noreferrer">
-                        <img
-                          src={cliente.dniReversoUrl}
-                          alt="DNI reverso"
-                          className="aspect-[4/3] w-full rounded-lg border border-line object-cover"
-                        />
-                      </a>
-                    )}
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setVerFotosDni(true)}
-                    className="rounded-lg border border-line bg-paper px-3 py-2 text-sm font-medium text-ink active:scale-95 transition-transform"
-                  >
-                    Ver DNI
-                  </button>
-                )}
-              </div>
-            )}
-
-        </section>
+        <DocumentosCliente key={clienteId} cliente={cliente} editable={esPropietario || esMaestro} onGuardado={urls => setCliente(prev => ({...prev,...urls}))} />
 
         <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-4">
         {/* Cabecera de préstamos */}
@@ -775,4 +737,105 @@ function formatFecha(fecha) {
 function formatMonto(monto) {
   const valor = monto || 0
   return valor % 1 === 0 ? valor.toFixed(0) : valor.toFixed(2)
+}
+
+ 
+// La galería se limita a la carpeta del cliente actual. No se modifican
+// las reglas de acceso ni se eliminan archivos originales.
+function DocumentosCliente({ cliente, editable, onGuardado }) {
+  const [abierto, setAbierto] = useState(false)
+  const [galeria, setGaleria] = useState([])
+  const [pagina, setPagina] = useState(null)
+  const [cargando, setCargando] = useState(false)
+  const [errorGaleria, setErrorGaleria] = useState('')
+  const [errorGuardar, setErrorGuardar] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [lado, setLado] = useState('frente')
+  const [seleccion, setSeleccion] = useState(null)
+  const [archivo, setArchivo] = useState(null)
+  const [preview, setPreview] = useState('')
+  const [ver, setVer] = useState(null)
+  const [aviso, setAviso] = useState('')
+  const carpeta = 'clientes/' + cliente.id
+  useEffect(() => {
+    if (!archivo) { setPreview(''); return }
+    const url = URL.createObjectURL(archivo)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [archivo])
+  async function cargarGaleria(siguiente = false) {
+    setCargando(true); setErrorGaleria('')
+    if (!siguiente) { setGaleria([]); setPagina(null) }
+    try {
+      const result = await list(ref(storage, carpeta), {maxResults: 40, ...(siguiente && pagina ? {pageToken: pagina} : {})})
+      const fotos = await Promise.all(result.items.filter(item => /\.(jpe?g|png|webp|gif|avif)$/i.test(item.name)).map(async item => {
+        try { return {nombre:item.name, ruta:item.fullPath, url:await getDownloadURL(item)} }
+        catch { return {nombre:item.name, ruta:item.fullPath, url:null} }
+      }))
+      setGaleria(prev => siguiente ? [...prev,...fotos] : fotos)
+      setPagina(result.nextPageToken || null)
+    } catch (e) {
+      setErrorGaleria(e.code === 'storage/unauthorized' ? 'Firebase no autorizó la lectura de esta carpeta. Revisa los permisos de Storage.' : 'No se pudo cargar la galería. Intenta nuevamente.')
+    } finally {setCargando(false)}
+  }
+  function abrir() {
+    setAbierto(true);setSeleccion(null);setArchivo(null);setErrorGuardar('');setAviso('')
+    cargarGaleria()
+  }
+  async function guardar() {
+    if (!editable || ocupado || (!seleccion && !archivo)) return
+    setOcupado(true);setErrorGuardar('')
+    try {
+      let url
+      if (archivo) {
+        const blob = await comprimirImagen(archivo)
+        const ext = blob.type === 'image/webp' ? 'webp' : 'jpg'
+        const destino = ref(storage, carpeta + '/dni_' + lado + '_' + crypto.randomUUID() + '.' + ext)
+        await uploadBytes(destino, blob, {contentType:blob.type})
+        url = await getDownloadURL(destino)
+      } else {
+        if (!galeria.some(f => f.ruta === seleccion.ruta && f.url && f.ruta.startsWith(carpeta+'/'))) throw new Error('Imagen no válida')
+        url = seleccion.url
+      }
+      const urls = lado === 'frente' ? {dniFrenteUrl:url} : {dniReversoUrl:url}
+      await actualizarFotosDni(cliente.id, urls)
+      onGuardado(urls)
+      setSeleccion(null);setArchivo(null);setAviso('Documento actualizado correctamente.')
+      if (archivo) await cargarGaleria()
+    } catch {setErrorGuardar('No se pudo guardar el documento. Verifica los permisos e intenta nuevamente.')}
+    finally {setOcupado(false)}
+  }
+  return <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-3">
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Documentos</h2>
+      {editable && <button type="button" onClick={abrir} className="rounded-lg border border-line bg-paper px-3 py-1.5 text-xs font-semibold text-ink">✏️ Editar documentos</button>}
+    </div>
+    <div className="grid grid-cols-2 gap-3">
+      {[['DNI frente',cliente.dniFrenteUrl],['DNI reverso',cliente.dniReversoUrl]].map(([nombre,url])=><div key={nombre} className="min-w-0"><p className="mb-1 text-xs font-semibold text-ink-soft">{nombre}</p>{url ? <button type="button" onClick={()=>setVer({nombre,url})} className="block w-full"><img src={url} alt={nombre} loading="lazy" className="aspect-[4/3] w-full rounded-xl border border-line object-contain bg-paper"/></button> : <p className="rounded-xl border border-dashed border-line p-3 text-xs text-ink-soft">Sin imagen</p>}</div>)}
+    </div>
+    <button type="button" onClick={abrir} className="w-full rounded-xl border border-brand/30 bg-brand-soft py-3 text-sm font-bold text-brand">📂 Galería de Firebase</button>
+    {abierto && <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 sm:items-center sm:p-4">
+      <div role="dialog" aria-label="Documentos del cliente" className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-paper p-4 shadow-xl sm:rounded-3xl space-y-4">
+        <div className="flex items-center justify-between"><h2 className="font-bold text-ink">{editable?'Editar documentos':'Galería de documentos'}</h2><button disabled={ocupado} type="button" onClick={()=>setAbierto(false)} className="rounded-lg border border-line px-3 py-1.5">Cerrar</button></div>
+        {editable && <><label className="block text-sm font-semibold">Documento a actualizar<select disabled={ocupado} value={lado} onChange={e=>{setLado(e.target.value);setSeleccion(null);setArchivo(null);setAviso('')}} className="mt-1 w-full rounded-xl border border-line bg-surface p-3"><option value="frente">DNI frente</option><option value="reverso">DNI reverso</option></select></label>
+        <label className="block rounded-xl border border-line bg-surface p-3 text-sm font-semibold">Subir foto desde el celular<input type="file" accept="image/*" disabled={ocupado} onChange={e=>{const file=e.target.files?.[0];if(file){setArchivo(file);setSeleccion(null);setAviso('')}}} className="mt-2 block w-full text-xs"/></label></>}
+        <div className="flex items-center justify-between"><h3 className="text-sm font-bold">Fotos guardadas en Firebase</h3><button type="button" disabled={cargando||ocupado} onClick={()=>{setSeleccion(null);cargarGaleria()}} className="text-xs font-semibold text-brand">Actualizar</button></div>
+        {errorGaleria && <p role="alert" className="text-sm text-danger">{errorGaleria}</p>}
+        {cargando && <p className="text-sm text-ink-soft">Cargando fotos…</p>}
+        {!cargando && !errorGaleria && !galeria.length && <p className="text-sm text-ink-soft">No se encontraron imágenes en esta carpeta.</p>}
+        <div className="grid grid-cols-2 gap-2">{galeria.map(f=><div key={f.ruta} className={'min-w-0 rounded-xl border bg-surface p-2 '+(seleccion?.ruta===f.ruta?'border-brand ring-2 ring-brand/30':'border-line')}>
+          {f.url ? <button type="button" onClick={()=>setVer(f)} className="block w-full"><img loading="lazy" src={f.url} alt={f.nombre} className="aspect-[4/3] w-full rounded-lg bg-paper object-contain"/></button> : <p className="text-xs text-danger">Imagen no disponible</p>}
+          <p className="my-1 break-all text-xs text-ink-soft">{f.nombre}</p>
+          {editable && f.url && <button type="button" disabled={ocupado} onClick={()=>{setSeleccion(f);setArchivo(null);setAviso('')}} className="w-full rounded-lg border border-line py-2 text-xs font-semibold text-brand">{seleccion?.ruta===f.ruta?'✓ Seleccionada':'Seleccionar'}</button>}
+        </div>)}</div>
+        {pagina && <button type="button" disabled={cargando||ocupado} onClick={()=>cargarGaleria(true)} className="w-full rounded-xl border border-line p-2 text-sm">Cargar más fotos</button>}
+        {(preview || seleccion) && <div className="rounded-xl border border-line bg-surface p-3"><p className="mb-2 text-sm font-semibold">Vista previa: DNI {lado}</p><img src={preview || seleccion?.url} alt="Imagen seleccionada" className="max-h-48 w-full object-contain"/></div>}
+        {errorGuardar && <p role="alert" className="text-sm text-danger">{errorGuardar}</p>}
+        {aviso && <p role="status" className="text-sm text-success">{aviso}</p>}
+        {editable && <button type="button" disabled={ocupado||(!archivo&&!seleccion)} onClick={guardar} className="w-full rounded-xl bg-brand py-3 font-bold text-white disabled:opacity-50">{ocupado?'Guardando…':'Guardar documento'}</button>}
+        <p className="text-xs text-ink-soft">Los archivos originales se conservan. La galería solo muestra la carpeta de este cliente.</p>
+      </div>
+    </div>}
+    {ver && <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-black/90 p-4" role="dialog" aria-label={ver.nombre}><button type="button" onClick={()=>setVer(null)} className="self-end rounded-lg bg-white px-4 py-2 text-sm text-black">Cerrar ✕</button><img src={ver.url} alt={ver.nombre} className="max-h-[80vh] max-w-full object-contain"/></div>}
+  </section>
 }
