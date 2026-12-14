@@ -121,7 +121,7 @@ export default function DashboardComisionista() {
           <div className="mb-4 rounded-2xl border border-line bg-surface p-3 shadow-sm">
             <label className="text-xs font-bold text-ink-soft">Buscar en mi cartera</label>
             <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="DNI, nombre o celular" className="mt-2 w-full rounded-xl border border-line bg-paper p-3 text-sm"/>
-            {busqueda.trim().length>=2&&<div className="mt-2 divide-y divide-line">{clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>String(v??'').toLowerCase().includes(busqueda.trim().toLowerCase()))).slice(0,8).map(c=><Link key={c.id} to={'/clientes/'+c.id} className="block py-2 text-sm font-semibold text-brand">{c.nombre} ›</Link>)}<button type="button" onClick={()=>{setPantalla('clientes')}} className="py-2 text-xs font-semibold text-brand">Ver todos los resultados</button></div>}
+            {busqueda.trim().length>=2&&<div className="mt-2 divide-y divide-line">{clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>String(v??'').toLowerCase().includes(busqueda.trim().toLowerCase()))).slice(0,8).map(c=><Link key={c.id} to={'/clientes/'+c.id} state={{volverVista:pantalla==='solicitudes'?'solicitudes':'clientes',volverBusqueda:busqueda}} className="block py-2 text-sm font-semibold text-brand">{c.nombre} ›</Link>)}<button type="button" onClick={()=>{setPantalla('clientes')}} className="py-2 text-xs font-semibold text-brand">Ver todos los resultados</button></div>}
           </div>
           <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera resumen onAbrir={()=>setPantalla('vencimientos')}/>
           {!cargando&&<div className="mb-4 rounded-2xl border border-line bg-surface p-4"><p className="text-xs text-ink-soft">Monto total prestado</p><p className="money text-xl font-extrabold text-brand">S/ {totalPrestado.toFixed(2)}</p></div>}
@@ -176,7 +176,7 @@ export default function DashboardComisionista() {
                 const whatsapp=construirLinkWhatsapp(String(c.telefono??''))
                 const iniciales=(c.nombre||'?').trim().split(/\s+/).filter(Boolean).slice(0,2).map(n=>n.charAt(0).toUpperCase()).join('')||'?'
                 return <li key={c.id} className="flex items-center gap-2 px-3 py-2.5">
-                  <Link to={'/clientes/'+c.id} className="flex min-w-0 flex-1 items-center gap-3 py-1">
+                  <Link to={'/clientes/'+c.id} state={{volverVista:pantalla==='solicitudes'?'solicitudes':'clientes',volverBusqueda:busqueda}} className="flex min-w-0 flex-1 items-center gap-3 py-1">
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-brand/10 bg-brand-soft text-sm font-extrabold text-brand">{c.fotoUrl?<img src={c.fotoUrl} alt="" loading="lazy" className="h-full w-full object-cover" onError={e=>{e.currentTarget.style.display='none'}}/>:iniciales}</span>
                     <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold leading-snug text-ink">{c.nombre||'Sin nombre'}</span><span className="mt-1 block"><EtiquetaEstadoCliente estado={c.estado}/></span></span>
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4 shrink-0 text-ink-soft"><path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round"/></svg>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { doc, getDoc, collection, query, where, onSnapshot } from 'firebase/firestore'
 import { db, storage } from '../../config/firebase'
 import { ref, list, getDownloadURL, uploadBytes } from 'firebase/storage'
@@ -36,6 +36,7 @@ import { construirLinkWhatsapp } from '../../utils/whatsapp'
 export default function DetalleCliente() {
   const { clienteId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { esMaestro } = useRole()
   const { usuarioAuth } = useAuth()
   const [cliente, setCliente] = useState(null)
@@ -173,7 +174,13 @@ export default function DetalleCliente() {
   return (
     <div className="min-h-screen bg-paper pb-16">
       <div className="mx-auto max-w-2xl p-4 space-y-4">
-        <button type="button" onClick={() => navigate(-1)} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">← Volver</button>
+        <button type="button" onClick={() => {
+          if(esMaestro){navigate(-1);return}
+          const vista=location.state?.volverVista==='solicitudes'?'solicitudes':'clientes'
+          const params=new URLSearchParams({vista})
+          if(typeof location.state?.volverBusqueda==='string' && location.state.volverBusqueda)params.set('q',location.state.volverBusqueda)
+          navigate({pathname:'/',search:'?'+params.toString()},{replace:true})
+        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">← Volver</button>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Cliente</p>
