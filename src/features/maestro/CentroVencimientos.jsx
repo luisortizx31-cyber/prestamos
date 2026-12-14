@@ -94,6 +94,8 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
     setAviso('')
   }
   const actual=mensaje&&filas.find(f=>f.id===mensaje.id&&f.g===mensaje.g)
+  const celular = String(actual?.telefono ?? '').replace(/\D/g,'')
+  const numeroWhatsApp = /^9\d{8}$/.test(celular) ? '51'+celular : /^519\d{8}$/.test(celular) ? celular : null
   if(resumen)return <section className="mb-4 rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-3">
     <div className="flex items-center justify-between"><h2 className="font-extrabold text-ink">Resumen de cobranzas</h2><span aria-hidden="true">📅</span></div>
     {error?<p className="text-xs text-danger">No se pudo verificar la cartera.</p>:!listo?<p className="text-sm text-ink-soft">Consultando vencimientos…</p>:<>
@@ -131,8 +133,9 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir}) 
         <p className="text-sm font-semibold">{actual.nombre}</p><p className="text-xs text-ink-soft">Celular: {actual.telefono||'Sin celular registrado'}</p>
         <textarea value={mensaje.texto} onChange={e=>setMensaje({...mensaje,texto:e.target.value})} rows={8} className="w-full rounded-xl border border-line bg-surface p-3 text-sm"/>
         <button type="button" onClick={()=>preparar(actual)} className="text-xs font-semibold text-brand underline">Regenerar con saldo actual</button>
+        {numeroWhatsApp && mensaje.texto.trim() ? <a href={'https://wa.me/'+numeroWhatsApp+'?text='+encodeURIComponent(mensaje.texto)} target="_blank" rel="noopener noreferrer" onClick={()=>setAviso('WhatsApp abierto. Confirma el envío allí; la aplicación no verifica la entrega.')} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#198754] py-3 font-bold text-white">💬 Abrir WhatsApp</a> : <p className="rounded-lg border border-line p-2 text-xs text-ink-soft">{!numeroWhatsApp?'Registra un celular peruano válido para abrir WhatsApp.':'Escribe un mensaje para continuar.'}</p>}
         <button type="button" disabled={!mensaje.texto.trim()} onClick={async()=>{try{await navigator.clipboard.writeText(mensaje.texto);setAviso('Mensaje copiado. No se ha enviado.')}catch{setAviso('No se pudo copiar. Selecciona el texto manualmente.')}}} className="w-full rounded-xl bg-brand py-3 font-bold text-white disabled:opacity-50">Copiar mensaje</button>
-        <p className="text-xs text-ink-soft">Revisa el saldo antes de contactar. Usa únicamente un canal autorizado, con consentimiento y en horarios permitidos. No se envían mensajes automáticamente.</p>
+        <p className="text-xs text-ink-soft">Revisa el saldo antes de contactar. Usa únicamente un canal autorizado, con consentimiento y en horarios permitidos. WhatsApp se abre con el mensaje preparado; debes confirmar el envío manualmente. Su uso está sujeto a las políticas de WhatsApp sobre cobranzas.</p>
         {aviso&&<p role="status" className="text-xs text-brand">{aviso}</p>}
       </>}
     </div></div>}
