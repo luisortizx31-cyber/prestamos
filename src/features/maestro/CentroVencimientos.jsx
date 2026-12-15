@@ -22,13 +22,13 @@ const dia = v => {
 const diasEntre = (a,b) => Math.round((Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000)
 const grupo = d => d>30?'grave':d>7?'medio':d>0?'leve':d===0?'hoy':d>=-3?'proximas':null
 const fecha = s => s.split('-').reverse().join('/')
-export default function CentroVencimientos({maestroId, resumen=false, onAbrir, soloCartera=false, soloExportar=false}) {
+export default function CentroVencimientos({maestroId, resumen=false, onAbrir, soloCartera=false, soloExportar=false, soloRecordatorios=false}) {
   const [fuentes,setFuentes]=useState({})
   const [errores,setErrores]=useState({})
   const [intento,setIntento]=useState(0)
   const [hoy,setHoy]=useState(()=>dia(new Date()))
-  const [filtro,setFiltro]=useState(()=>soloCartera||soloExportar?'':new URLSearchParams(window.location.search).get('comisionista')||'')
-  const [vista,setVista]=useState('general')
+  const [filtro,setFiltro]=useState(()=>soloCartera||soloExportar||soloRecordatorios?'':new URLSearchParams(window.location.search).get('comisionista')||'')
+  const [vista,setVista]=useState(soloRecordatorios?'vencidos':'general')
   const [categoriaExportar,setCategoriaExportar]=useState('vencidos')
   const [contactoExportar,setContactoExportar]=useState('todos')
   const [fechaHistorial,setFechaHistorial]=useState(()=>dia(new Date()))
@@ -140,12 +140,6 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
   const clientesEnVariasCategorias=[...categoriasPorCliente.values()].filter(g=>g.size>1).length
   const aparicionesCategorias=filas.length
 
-  const baseVista=vista==='general'?general:filas.filter(f=>f.g===vista)
-  const coincide=f=>!termino||[f.nombre,f.dni,f.telefono,f.comisionista].some(v=>normalizar(v).includes(termino))
-  const pendientes=baseVista.filter(f=>!contactadoHoy(f))
-  const enviados=baseVista.filter(f=>enviadoEn(f,fechaHistorial))
-  const visibles=(filtroContacto==='enviados'?enviados:filtroContacto==='pendientes'&&estadoContactos==='listo'?pendientes:baseVista).filter(coincide).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
-  const historialFecha=Object.entries(contactos).flatMap(([id,c])=>(c.historial||[]).filter(h=>dia(h.fecha)===fechaHistorial).map(h=>({id,...h}))).filter(h=>!filtro||fuentes.clientes?.some(c=>c.id===h.id&&c.comisionistaId===filtro)).filter(h=>!termino||normalizar(h.nombre||fuentes.clientes?.find(c=>c.id===h.id)?.nombre).includes(termino)).sort((a,b)=>(b.fecha?.toMillis?.()||0)-(a.fecha?.toMillis?.()||0))
   const vencidos=filas.filter(f=>['leve','medio','grave'].includes(f.g))
   const deudoresAgrupados=new Map()
   for(const f of vencidos){
@@ -155,6 +149,12 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
     item.saldo+=f.saldo
     item.atraso=Math.max(item.atraso,f.atraso)
   }
+  const baseVista=vista==='general'?general:vista==='vencidos'?[...deudoresAgrupados.values()]:filas.filter(f=>f.g===vista)
+  const coincide=f=>!termino||[f.nombre,f.dni,f.telefono,f.comisionista].some(v=>normalizar(v).includes(termino))
+  const pendientes=baseVista.filter(f=>!contactadoHoy(f))
+  const enviados=baseVista.filter(f=>enviadoEn(f,fechaHistorial))
+  const visibles=(filtroContacto==='enviados'?enviados:filtroContacto==='pendientes'&&estadoContactos==='listo'?pendientes:baseVista).filter(coincide).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
+  const historialFecha=Object.entries(contactos).flatMap(([id,c])=>(c.historial||[]).filter(h=>dia(h.fecha)===fechaHistorial).map(h=>({id,...h}))).filter(h=>!filtro||fuentes.clientes?.some(c=>c.id===h.id&&c.comisionistaId===filtro)).filter(h=>!termino||normalizar(h.nombre||fuentes.clientes?.find(c=>c.id===h.id)?.nombre).includes(termino)).sort((a,b)=>(b.fecha?.toMillis?.()||0)-(a.fecha?.toMillis?.()||0))
   const opcionesExportar=[{id:'vencidos',label:'Todos los deudores vencidos'},{id:'general',label:'Lista general de recordatorios'},...GRUPOS]
   const baseExportar=categoriaExportar==='vencidos'?[...deudoresAgrupados.values()]:categoriaExportar==='general'?general:filas.filter(f=>f.g===categoriaExportar)
   const registrosExportar=baseExportar.filter(f=>contactoExportar==='todos'||!contactadoHoy(f)).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
@@ -169,7 +169,7 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
     setMensaje({id:f.id,g:f.g,texto:'Hola, '+f.nombre+'. Le compartimos el recordatorio de sus cuotas pendientes:\n'+detalle+'\nImporte pendiente de estas cuotas: '+soles(f.saldo)+'. Si ya realizó algún pago, comuníquese con su asesor para verificarlo. Gracias.'})
     setAviso('');setAbiertoWhatsapp(false);setHistorial(false)
   }
-  const actual=mensaje&&(mensaje.g==='general'?general:filas).find(f=>f.id===mensaje.id&&f.g===mensaje.g)
+  const actual=mensaje&&(mensaje.g==='general'?general:mensaje.g==='vencidos'?[...deudoresAgrupados.values()]:filas).find(f=>f.id===mensaje.id&&f.g===mensaje.g)
   const celular = String(actual?.telefono ?? '').replace(/\D/g,'')
   const numeroWhatsApp = /^9\d{8}$/.test(celular) ? '51'+celular : /^519\d{8}$/.test(celular) ? celular : null
   const panelExportar=(<section className="rounded-xl border border-line bg-paper p-3 space-y-3">
@@ -195,11 +195,11 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
     <button type="button" onClick={onAbrir} className="w-full rounded-xl bg-brand py-3 text-sm font-bold text-white">Gestionar vencimientos ›</button>
   </section>
   return <section className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-3">
-    <div className="flex items-center justify-between gap-2"><div><h2 className="font-extrabold text-ink">Centro de vencimientos</h2><p className="text-xs text-ink-soft">{soloCartera?'Mi cartera':'Cartera general'} · {fecha(hoy)}</p></div><span className="text-2xl">📅</span></div>
+    <div className="flex items-center justify-between gap-2"><div><h2 className="font-extrabold text-ink">{soloRecordatorios?"Recordatorios de pago":"Centro de vencimientos"}</h2><p className="text-xs text-ink-soft">{soloCartera?'Mi cartera':'Cartera general'} · {fecha(hoy)}</p></div><span className="text-2xl">📅</span></div>
     {!soloCartera&&<label className="block text-xs font-semibold text-ink-soft">Comisionista<select value={filtro} onChange={e=>{setFiltro(e.target.value);setLimite(15);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-2.5 text-sm text-ink"><option value="">Todos los comisionistas</option><option value={maestroId}>Mi cartera (Maestro)</option>{(fuentes.usuarios||[]).map(u=><option key={u.id} value={u.id}>{u.nombre||'Sin nombre'}</option>)}</select></label>}
     {error ? <div role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">No se pudo verificar toda la cartera. <button type="button" className="underline" onClick={()=>{setFuentes({});setErrores({});setIntento(n=>n+1)}}>Reintentar</button></div> : !listo ? <p className="text-sm text-ink-soft">Consultando cronogramas…</p> : <>
       <div className="rounded-xl bg-brand p-4 text-white"><p className="text-xs uppercase tracking-wide text-white/80">Saldo vencido</p><p className="money text-2xl font-extrabold">{soles(saldoVencido)}</p><p className="text-xs">{cantidadVencidos} clientes únicos con atraso · {vencidos.reduce((s,f)=>s+f.cuotas.length,0)} cuotas vencidas</p></div>
-      <section className="rounded-xl border border-line bg-surface p-3 space-y-3">
+      {soloRecordatorios?<label className="block text-xs font-bold text-ink-soft">Elegir grupo de clientes<select value={vista} onChange={e=>{setVista(e.target.value);setLimite(15);setExpandido(null);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm">{opcionesExportar.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label>:<>      <section className="rounded-xl border border-line bg-surface p-3 space-y-3">
         <h3 className="text-sm font-bold text-brand">Resumen de recordatorios</h3>
         <div className="grid grid-cols-2 gap-2">
           {[[general.length,'Clientes únicos'],[totalCuotasRecordatorio,'Cuotas pendientes'],[clientesEnVariasCategorias,'Clientes en varias categorías'],[aparicionesCategorias,'Apariciones en categorías']].map(([n,label])=><div key={label} className="rounded-lg border border-line bg-paper p-3"><p className="money text-xl font-extrabold text-brand">{n}</p><p className="text-xs text-ink-soft">{label}</p></div>)}
@@ -214,15 +214,16 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
         {GRUPOS.map(g=>{const items=filas.filter(f=>f.g===g.id);const cuotas=items.reduce((s,f)=>s+f.cuotas.length,0);return <button type="button" key={g.id} aria-pressed={vista===g.id} onClick={()=>{setVista(g.id);setLimite(15);setMensaje(null);setExpandido(null)}} className={'flex w-full items-center gap-2 px-3 py-3 text-left '+(vista===g.id?'bg-brand-soft':'bg-surface')}><span className={'h-3 w-3 shrink-0 rounded-full '+g.tono.split(' ')[0]}/><span className="min-w-0 flex-1 text-sm font-semibold text-ink">{g.label}</span><span className="text-right"><span className="block text-sm font-bold text-ink">{items.length} clientes</span><span className="block text-xs text-ink-soft">{cuotas} cuotas</span><span className="money block text-xs font-semibold text-ink">{soles(items.reduce((s,f)=>s+f.saldo,0))}</span></span><span className="text-ink-soft">›</span></button>})}
       </div>
       <p className="text-xs text-ink-soft">La lista general agrupa las cuotas vencidas, de hoy y de los próximos 3 días en un recordatorio por cliente. Los conteos por categoría corresponden a clientes con cuotas en ese tramo, según la cartera seleccionada, antes de filtrar por búsqueda o estado de envío.</p>
+      </>}
       <div className="grid gap-2"><input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimite(15);setExpandido(null)}} placeholder="Buscar por nombre, DNI o celular" className="w-full rounded-xl border border-line bg-paper p-3 text-sm"/><select aria-label="Ordenar clientes" value={orden} onChange={e=>{setOrden(e.target.value);setLimite(15)}} className="w-full rounded-xl border border-line bg-paper p-2 text-sm"><option value="atraso">Ordenar por antigüedad</option><option value="saldo">Mayor saldo pendiente</option><option value="nombre">Nombre (A–Z)</option></select></div>
       {estadoContactos==='error'&&<p role="alert" className="text-xs text-danger">Historial no disponible: faltan permisos de Firebase. No se puede comprobar quién fue contactado; habilita las reglas antes de enviar recordatorios.</p>}
       <div className="flex flex-wrap gap-2">{[['todos','Todos'],['pendientes','Pendientes ('+(estadoContactos==='listo'?pendientes.length:'—')+')'],['enviados','Enviados por fecha']].map(([id,label])=><button key={id} disabled={id!=='todos'&&estadoContactos!=='listo'} onClick={()=>{setFiltroContacto(id);setLimite(15);setExpandido(null)}} className={'rounded-lg border px-3 py-2 text-xs font-bold '+(filtroContacto===id?'bg-brand text-white border-brand':'border-line bg-surface text-ink')}>{label}</button>)}</div>
       {filtroContacto==='enviados'&&<div className="rounded-xl border border-line bg-paper p-3 space-y-2"><label className="block text-xs font-semibold">Fecha de envío<input type="date" value={fechaHistorial} max={hoy} onChange={e=>{if(e.target.value){setFechaHistorial(e.target.value);setLimite(15)}}} className="mt-1 block w-full rounded-lg border border-line bg-surface p-2"/></label><p className="text-xs text-ink-soft">{new Set(historialFecha.map(h=>h.id)).size} clientes · {historialFecha.length} envíos confirmados registrados</p><div className="max-h-60 overflow-y-auto divide-y divide-line">{historialFecha.map((h,i)=><div key={h.id+'-'+i} className="py-2 text-xs"><p className="font-bold">{h.nombre||fuentes.clientes?.find(c=>c.id===h.id)?.nombre||'Cliente'}</p><p className="text-ink-soft">{fechaContacto(h.fecha)}{h.saldo!=null?' · '+soles(h.saldo):''}</p>{!general.some(f=>f.id===h.id)&&<p className="text-ink-soft">Sin cuotas exigibles en la lista actual</p>}</div>)}</div></div>}
-      {panelExportar}
-      {filtroContacto==='enviados'&&
+      {!soloRecordatorios&&panelExportar}
+      {!soloRecordatorios&&filtroContacto==='enviados'&&
 <ExportarRecordatorios key={JSON.stringify([vista,filtro,busqueda,orden,filtroContacto,fechaHistorial,estadoContactos,visibles.map(f=>[f.id,f.saldo,f.atraso,f.cuotas.map(c=>[c.fecha,c.saldo]),estadoFila(f)]),historialFecha.map(h=>[h.id,h.saldo,fechaContacto(h.fecha)])])} titulo={filtroContacto==='enviados'?'Envíos confirmados del '+fecha(fechaHistorial):vista==='general'?'Lista general de recordatorios':GRUPOS.find(g=>g.id===vista)?.label} fecha={fecha(hoy)} filas={filtroContacto==='enviados'?historialFecha.filter(h=>vista==='general'||h.grupo===vista).map(h=>({nombre:h.nombre||'Cliente',asesor:h.comisionista||'',detalle:fechaContacto(h.fecha),saldo:h.saldo??null,estado:'Envío confirmado'})):visibles.map(f=>({nombre:f.nombre,asesor:f.comisionista,detalle:f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)+' · '+soles(c.saldo)).join(' / '),saldo:f.saldo,estado:estadoFila(f)+' · '+(f.atraso>0?f.atraso+' días de atraso':f.atraso===0?'Vence hoy':'Vence en '+(-f.atraso)+' días')}))} historial={filtroContacto==='enviados'} />}
 
-      <h3 className="border-t border-line pt-3 text-sm font-bold">{vista==='general'?'Lista general':GRUPOS.find(g=>g.id===vista)?.label} · {visibles.length} clientes</h3>
+      <h3 className="border-t border-line pt-3 text-sm font-bold">{vista==='general'?'Lista general':vista==='vencidos'?'Todos los deudores vencidos':GRUPOS.find(g=>g.id===vista)?.label} · {visibles.length} clientes</h3>
       {!visibles.length&&<p className="rounded-xl bg-paper p-3 text-sm text-ink-soft">No hay clientes en esta categoría.</p>}
       <div className="divide-y divide-line">{visibles.slice(0,limite).map(f=><article key={f.id} className="py-2">
         <button type="button" aria-expanded={expandido===f.id} onClick={()=>setExpandido(expandido===f.id?null:f.id)} className="flex w-full items-center gap-2 py-2 text-left">
@@ -238,7 +239,7 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
       <div className="flex justify-between"><h3 className="font-bold">Recordatorio de cuota</h3><button type="button" onClick={()=>setMensaje(null)}>Cerrar ✕</button></div>
       {!actual||error ? <p className="text-sm text-danger">La cuota cambió o no se pudo verificar. Cierra y vuelve a consultar.</p> : <>
         <p className="text-sm font-semibold">{actual.nombre}</p><p className="text-xs text-ink-soft">Celular: {actual.telefono||'Sin celular registrado'}</p>
-        {contacto(actual)?.ultimoEnvio&&<div className="rounded-xl bg-brand-soft p-3 text-xs text-brand"><p className="font-bold">{estadoFila(actual)}</p><p>Último envío confirmado: {fechaContacto(contacto(actual).ultimoEnvio)}</p><button type="button" onClick={()=>setHistorial(!historial)} className="mt-2 underline">{historial?'Ocultar historial':'Ver historial'}</button>{historial&&<ul className="mt-2 space-y-1">{(contacto(actual).historial||[]).map((h,i)=><li key={i}>{fechaContacto(h.fecha)} · {h.grupo==='general'?'Recordatorio general':GRUPOS.find(g=>g.id===h.grupo)?.label}</li>)}</ul>}</div>}
+        {contacto(actual)?.ultimoEnvio&&<div className="rounded-xl bg-brand-soft p-3 text-xs text-brand"><p className="font-bold">{estadoFila(actual)}</p><p>Último envío confirmado: {fechaContacto(contacto(actual).ultimoEnvio)}</p><button type="button" onClick={()=>setHistorial(!historial)} className="mt-2 underline">{historial?'Ocultar historial':'Ver historial'}</button>{historial&&<ul className="mt-2 space-y-1">{(contacto(actual).historial||[]).map((h,i)=><li key={i}>{fechaContacto(h.fecha)} · {h.grupo==='general'?'Recordatorio general':h.grupo==='vencidos'?'Todos los vencidos':GRUPOS.find(g=>g.id===h.grupo)?.label}</li>)}</ul>}</div>}
         <textarea value={mensaje.texto} onChange={e=>setMensaje({...mensaje,texto:e.target.value})} rows={8} className="w-full rounded-xl border border-line bg-surface p-3 text-sm"/>
         <button type="button" onClick={()=>preparar(actual)} className="text-xs font-semibold text-brand underline">Regenerar con saldo actual</button>
         {numeroWhatsApp && mensaje.texto.trim() && estadoContactos==='listo' && !guardando && !abiertoWhatsapp ? <a href={'https://wa.me/'+numeroWhatsApp+'?text='+encodeURIComponent(mensaje.texto)} target="_blank" rel="noopener noreferrer" onClick={e=>{if(enviadoEn(actual,hoy)&&!window.confirm('Ya registraste un aviso para este cliente hoy. ¿Deseas abrir WhatsApp nuevamente?')){e.preventDefault();return}setAbiertoWhatsapp({cuotas:actual.cuotas.map(c=>c.prestamo+'/'+c.id+'/'+c.fecha),saldo:actual.saldo});setAviso('Cuando regreses, confirma si realmente enviaste el mensaje.')}} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#198754] py-3 font-bold text-white">💬 {contacto(actual)?.ultimoEnvio?'Reenviar por WhatsApp':'Abrir WhatsApp'}</a> : <p className="rounded-lg border border-line p-2 text-xs text-ink-soft">{estadoContactos!=='listo'?'Historial no verificado; no se puede iniciar el envío.':abiertoWhatsapp?'Confirma el envío anterior antes de abrir otro.':guardando?'Registrando envío…':!numeroWhatsApp?'Registra un celular peruano válido para abrir WhatsApp.':'Escribe un mensaje para continuar.'}</p>}
