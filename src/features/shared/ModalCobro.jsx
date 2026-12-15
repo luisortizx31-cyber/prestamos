@@ -1,3 +1,4 @@
+import { useRole } from '../../hooks/useRole'
 import { useState, useCallback } from 'react'
 import {
   registrarPagoConValidacionYape,
@@ -19,6 +20,7 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
   // Saldo real que le queda a la cuota: si ya tuvo un abono parcial
   // antes (cuota.montoPagado), solo falta la diferencia — el cliente
   // puede pagar eso de a poco, no necesariamente todo junto.
+  const {esMaestro}=useRole()
   const montoPendiente = Math.round((cuota.monto - (cuota.montoPagado || 0)) * 100) / 100
 
   const [metodo, setMetodo] = useState(null)
@@ -197,15 +199,14 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
               </p>
             )}
             <p className="mt-3 text-xs text-ink-soft">
-              El cobro quedara "por verificar" hasta que el administrador
-              confirme que el dinero llego a caja.
+              {esMaestro?'Confirma que recibiste el dinero. El cobro se aplicará directamente, sin otra aprobación.':'El cobro quedará por verificar hasta que el administrador confirme que el dinero llegó a caja.'}
             </p>
             <button
               onClick={confirmar}
               disabled={!codigo.trim() || !!advertencia || verificando || enviando || !montoValido}
               className="mt-3 w-full rounded-xl bg-brand py-3.5 font-semibold text-white disabled:opacity-50 active:scale-[0.99] transition-transform"
             >
-              {enviando ? 'Registrando...' : 'Registrar cobro Yape'}
+              {enviando ? 'Registrando...' : esMaestro ? 'Confirmar cobro Yape' : 'Registrar cobro Yape'}
             </button>
           </div>
         )}
@@ -224,15 +225,14 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
               </p>
             )}
             <p className="mb-3 text-xs text-ink-soft">
-              El cobro quedara "por verificar" hasta que entregues el
-              efectivo y el administrador lo confirme en caja.
+              {esMaestro?'Confirma que recibiste el efectivo. El cobro se aplicará directamente.':'El cobro quedará por verificar hasta que entregues el efectivo y el administrador lo confirme en caja.'}
             </p>
             <button
               onClick={confirmar}
               disabled={enviando || !montoValido}
               className="w-full rounded-xl bg-brand py-3.5 font-semibold text-white disabled:opacity-50 active:scale-[0.99] transition-transform"
             >
-              {enviando ? 'Registrando...' : 'Registrar cobro en efectivo'}
+              {enviando ? 'Registrando...' : esMaestro ? 'Confirmar cobro en efectivo' : 'Registrar cobro en efectivo'}
             </button>
           </div>
         )}

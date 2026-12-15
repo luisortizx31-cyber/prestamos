@@ -3,11 +3,14 @@ import {
   getDoc,
   runTransaction,
   serverTimestamp,
+  increment,
 } from 'firebase/firestore'
-import { db } from '../config/firebase'
+import { db, auth } from '../config/firebase'
 import { recalcularEstadoCliente } from './clienteEstadoService'
 import { notificarMaestro } from './notificacionesPushService'
-import { METODO_PAGO, ESTADO_CUOTA } from '../models/prestamo'
+import { calcularComisionComisionista, calcularCortePago } from './comisionService'
+import { contarPrestamosCompletadosDeCliente } from './prestamosService'
+import { METODO_PAGO, ESTADO_CUOTA, solicitudEstaAprobada } from '../models/prestamo'
 
 export class CodigoYapeDuplicadoError extends Error {
   constructor(codigoYape) {
@@ -27,6 +30,36 @@ export async function existeCodigoYape(codigoYape) {
 }
 
 const TOLERANCIA_DECIMAL = 0.01
+
+// Decide el rol a partir de la sesión y del perfil persistido, no del formulario.
+// Las reglas existentes de Firestore solo permiten al Maestro confirmar pagos.
+async function contextoCobro(transaction,prestamoId,clienteId,comisionistaId){
+  const uid=auth.currentUser?.uid
+  if(!uid)throw new Error('Sesión no válida')
+  const [perfil,prestamo]=await Promise.all([transaction.get(doc(db,'usuarios',uid)),transaction.get(doc(db,'prestamos',prestamoId))])
+  const rol=perfil.data()
+  const p=prestamo.data()
+  if(!rol||rol.activo===false||!['master','collector'].includes(rol.role)||!p||p.clienteId!==clienteId||p.comisionistaId!==comisionistaId||p.renovado||!solicitudEstaAprobada(p)||(rol.role!=='master'&&uid!==comisionistaId))throw new Error('Cobro no autorizado')
+  return {directo:rol.role==='master',uid,p,ref:prestamo.ref}
+}
+async function aplicarCobro(transaction,cuotaRef,datos,monto,campos,contexto,clienteId){
+  if(!contexto.directo){
+    transaction.update(cuotaRef,{...campos,estado:ESTADO_CUOTA.POR_VERIFICAR,montoAbono:monto,fechaPago:serverTimestamp()})
+    return
+  }
+  const acumulado=Math.round(((datos.montoPagado||0)+monto)*100)/100
+  const completa=acumulado>=datos.monto-TOLERANCIA_DECIMAL
+  const p=contexto.p
+  const actualizacion={cuotasPagadas:increment(1)}
+  if(completa&&p.totalCuotas>0&&(p.cuotasPagadas||0)+1===p.totalCuotas&&!p.comisionGanada){
+    const numero=(await contarPrestamosCompletadosDeCliente(clienteId))+1
+    const corte=calcularCortePago(new Date())
+    Object.assign(actualizacion,{comisionGanada:calcularComisionComisionista(p.montoPrestado||0,numero),fechaCompletado:serverTimestamp(),cortePago:corte.corte,fechaPagoComision:corte.fechaPago})
+  }
+  transaction.update(cuotaRef,completa?{...campos,estado:ESTADO_CUOTA.PAGADO,montoPagado:datos.monto,montoAbono:null,fechaPago:serverTimestamp(),fechaAprobacion:serverTimestamp(),cobradoPorUid:contexto.uid,aprobadoPorUid:contexto.uid}:{estado:ESTADO_CUOTA.PENDIENTE,montoPagado:acumulado,montoAbono:null,metodoPago:null,codigoYape:null,montoEfectivo:null,fechaPago:null,fechaUltimoAbono:serverTimestamp(),cobradoPorUid:contexto.uid,aprobadoPorUid:contexto.uid})
+  if(completa)transaction.update(contexto.ref,actualizacion)
+}
+
 
 // Un cliente puede abonar menos del total (cobro parcial), pero nunca
 // mas del saldo que realmente le queda a la cuota — eso ya se valida en
@@ -70,7 +103,7 @@ export async function registrarPagoConValidacionYape({
   const yapeRef = doc(db, 'codigos_yape_registrados', codigo)
   const cuotaRef = doc(db, 'prestamos', prestamoId, 'cuotas', cuotaId)
 
-  await runTransaction(db, async (transaction) => {
+  const directo = await runTransaction(db, async (transaction) => {
     const yapeSnap = await transaction.get(yapeRef)
     if (yapeSnap.exists()) throw new CodigoYapeDuplicadoError(codigo)
 
@@ -81,34 +114,23 @@ export async function registrarPagoConValidacionYape({
     }
     validarMontoAbono(cuotaSnap.data(), monto)
 
-    transaction.set(yapeRef, {
-      codigoYape: codigo,
-      prestamoId,
-      cuotaId,
-      comisionistaId,
-      monto,
-      fechaRegistro: serverTimestamp(),
-    })
-
-    transaction.update(cuotaRef, {
-      estado: ESTADO_CUOTA.POR_VERIFICAR,
-      metodoPago: METODO_PAGO.YAPE,
-      codigoYape: codigo,
-      montoAbono: monto,
-      fechaPago: serverTimestamp(),
-    })
+    const contexto=await contextoCobro(transaction,prestamoId,clienteId,comisionistaId)
+    await aplicarCobro(transaction,cuotaRef,cuotaSnap.data(),monto,{metodoPago:METODO_PAGO.YAPE,codigoYape:codigo,montoEfectivo:null},contexto,clienteId)
+    transaction.set(yapeRef,{codigoYape:codigo,prestamoId,cuotaId,comisionistaId,monto,fechaRegistro:serverTimestamp(),registradoPorUid:contexto.uid})
+    return contexto.directo
   })
 
   // Fuera de la transaccion: si falla, no revierte el registro del
   // cobro — la etiqueta del cliente se autocorrige en la proxima visita
   // a su perfil (ver DetalleCliente.jsx).
   try {
-    await recalcularEstadoCliente(clienteId, comisionistaId)
+    await recalcularEstadoCliente(clienteId, directo?undefined:comisionistaId)
   } catch (err) {
     console.error('[registrarPagoConValidacionYape] No se pudo recalcular estado:', err)
   }
 
-  await notificarCobroPorVerificar(clienteId, monto)
+  if(!directo) await notificarCobroPorVerificar(clienteId, monto)
+  return {directo}
 }
 
 /**
@@ -125,7 +147,7 @@ export async function registrarPagoEfectivo({
 }) {
   const cuotaRef = doc(db, 'prestamos', prestamoId, 'cuotas', cuotaId)
 
-  await runTransaction(db, async (transaction) => {
+  const directo = await runTransaction(db, async (transaction) => {
     const cuotaSnap = await transaction.get(cuotaRef)
     if (!cuotaSnap.exists()) throw new Error(`La cuota ${cuotaId} no existe.`)
     if (cuotaSnap.data().estado !== ESTADO_CUOTA.PENDIENTE) {
@@ -133,24 +155,19 @@ export async function registrarPagoEfectivo({
     }
     validarMontoAbono(cuotaSnap.data(), monto)
 
-    transaction.update(cuotaRef, {
-      estado: ESTADO_CUOTA.POR_VERIFICAR,
-      metodoPago: METODO_PAGO.EFECTIVO,
-      codigoYape: null,
-      montoEfectivo: monto,
-      montoAbono: monto,
-      comisionistaId,
-      fechaPago: serverTimestamp(),
-    })
+    const contexto=await contextoCobro(transaction,prestamoId,clienteId,comisionistaId)
+    await aplicarCobro(transaction,cuotaRef,cuotaSnap.data(),monto,{metodoPago:METODO_PAGO.EFECTIVO,codigoYape:null,montoEfectivo:monto,comisionistaId},contexto,clienteId)
+    return contexto.directo
   })
 
   try {
-    await recalcularEstadoCliente(clienteId, comisionistaId)
+    await recalcularEstadoCliente(clienteId, directo?undefined:comisionistaId)
   } catch (err) {
     console.error('[registrarPagoEfectivo] No se pudo recalcular estado:', err)
   }
 
-  await notificarCobroPorVerificar(clienteId, monto)
+  if(!directo) await notificarCobroPorVerificar(clienteId, monto)
+  return {directo}
 }
 
 /**
