@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { numeroVisible } from '../../../services/numeracionPrestamos'
 import { Link } from 'react-router-dom'
 import { collectionGroup, collection, getDocs, query, where } from 'firebase/firestore'
 import { doc, getDoc } from 'firebase/firestore'
@@ -20,6 +21,8 @@ export default function TabReportesCaja() {
   const [comisionesPagadas, setComisionesPagadas] = useState([])
   const [verHistorialComisiones, setVerHistorialComisiones] = useState(false)
   const [procesandoComision, setProcesandoComision] = useState(null) // key del grupo en proceso
+  const [seleccionComisiones,setSeleccionComisiones]=useState({})
+  const [avisoComision,setAvisoComision]=useState('')
   const [riesgosos, setRiesgosos] = useState([])
   const [rawData, setRawData] = useState({ prestamos: [], cuotasPagadas: [] })
   const [cargando, setCargando] = useState(true)
@@ -115,6 +118,9 @@ export default function TabReportesCaja() {
       // pendientes de pago / ya pagadas segun comisionPagada, para que
       // el Maestro pueda marcar un grupo como pagado y que deje de
       // aparecer como pendiente (ver marcarComisionesComoPagadas).
+      const idsClientes=[...new Set(prestamos.filter(p=>p.comisionGanada&&p.clienteId).map(p=>p.clienteId))]
+      const nombresClientes={}
+      await Promise.all(idsClientes.map(async id=>{try{const s=await getDoc(doc(db,'clientes',id));if(s.exists())nombresClientes[id]=s.data().nombre}catch{}}))
       function agruparComisiones(lista) {
         const mapa = {}
         lista.forEach((p) => {
@@ -133,11 +139,13 @@ export default function TabReportesCaja() {
               total: 0,
               cantidad: 0,
               prestamoIds: [],
+              detalle: [],
             }
           }
           mapa[key].total += p.comisionGanada
           mapa[key].cantidad += 1
           mapa[key].prestamoIds.push(p.id)
+          mapa[key].detalle.push({id:p.id,clienteId:p.clienteId,nombre:nombresClientes[p.clienteId]||p.clienteNombre||p.nombreCliente||'Cliente no disponible',numero:numeroVisible(p),capital:Number(p.montoPrestado||0),comision:Number(p.comisionGanada||0),pagadaEn:p.comisionPagadaEn})
         })
         return Object.values(mapa)
       }
@@ -211,28 +219,35 @@ export default function TabReportesCaja() {
 
   useEffect(() => { cargar() }, [])
 
-  async function handleMarcarPagada(grupo) {
-    setProcesandoComision(grupo.key)
-    try {
-      await marcarComisionesComoPagadas(grupo.prestamoIds)
-      await cargar()
-    } catch (err) {
-      console.error('[TabReportesCaja] Error al marcar comision pagada:', err)
-    } finally {
-      setProcesandoComision(null)
-    }
+  function seleccionGrupo(grupo){return grupo.detalle.filter(p=>(seleccionComisiones[grupo.key]||[]).includes(p.id))}
+  function elegirComision(grupo,id){
+    setSeleccionComisiones(prev=>{const s=new Set(prev[grupo.key]||[]);if(s.has(id))s.delete(id);else s.add(id);return {...prev,[grupo.key]:[...s]}})
   }
-
-  async function handleDeshacerPago(grupo) {
+  async function handleMarcarPagada(grupo,ids){
+    if(procesandoComision)return
+    const detalle=grupo.detalle.filter(p=>ids.includes(p.id))
+    if(!detalle.length)return
+    const total=detalle.reduce((s,p)=>s+p.comision,0)
+    if(!window.confirm('¿Confirmas que ya pagaste '+dinero(total)+' por '+detalle.length+' préstamo(s) a '+grupo.comisionistaNombre+'?'))return
     setProcesandoComision(grupo.key)
+    setAvisoComision('')
     try {
-      await deshacerPagoComision(grupo.prestamoIds)
+      await marcarComisionesComoPagadas(detalle.map(p=>p.id))
+      setSeleccionComisiones(prev=>({...prev,[grupo.key]:[]}))
       await cargar()
-    } catch (err) {
-      console.error('[TabReportesCaja] Error al deshacer pago de comision:', err)
-    } finally {
-      setProcesandoComision(null)
-    }
+      setAvisoComision('Pago registrado: '+dinero(total)+' · '+detalle.length+' préstamo(s).')
+    } catch(err){console.error('[Comisiones]',err);setAvisoComision('No se pudo registrar el pago. Revisa los permisos o vuelve a intentar.')}
+    finally{setProcesandoComision(null)}
+  }
+  async function handleDeshacerPago(grupo,ids){
+    if(procesandoComision)return
+    const detalle=grupo.detalle.filter(p=>ids.includes(p.id))
+    if(!detalle.length||!window.confirm('¿Deshacer el registro de pago de '+detalle.length+' comisión(es)? No se devuelve dinero automáticamente.'))return
+    setProcesandoComision(grupo.key)
+    setAvisoComision('')
+    try{await deshacerPagoComision(detalle.map(p=>p.id));await cargar();setAvisoComision('Registro de pago revertido.')}
+    catch(err){console.error('[Comisiones]',err);setAvisoComision('No se pudo revertir el pago.')}
+    finally{setProcesandoComision(null)}
   }
 
   // Estadísticas del mes seleccionado, calculadas sobre los datos ya cargados
@@ -278,110 +293,20 @@ export default function TabReportesCaja() {
     <div className="space-y-6">
       {vista!=='resumen'&&<button type="button" onClick={()=>setVista('resumen')} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-brand">← Centro financiero</button>}
       {(vista==='resumen'||vista==='movimientos'||vista==='rendimiento'||vista==='rentabilidad'||vista==='reportes')&&<CentroFinanciero datos={rawData} vista={vista} setVista={setVista} periodo={periodo} setPeriodo={setPeriodo} mes={mesSeleccionado} labelMes={labelMesMayus} anterior={irMesAnterior} siguiente={irMesSiguiente} esMesActual={esMesActual} filtro={filtroComisionista} setFiltro={setFiltroComisionista} metodo={filtroMetodo} setMetodo={setFiltroMetodo} limite={limite} setLimite={setLimite} riesgosos={riesgosos.length} comisiones={comisiones} actualizar={cargar}/>}
-      {vista === 'comision' && (
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-ink">
-              Pago a comisionistas (5%/4%/3% segun prestamos del cliente)
-            </h2>
-            <BotonExportarExcel
-              nombreArchivo="comisiones_comisionistas"
-              nombreHoja="Comisiones"
-              label="Excel"
-              columnas={[
-                { header: 'Comisionista', key: 'comisionistaNombre', width: 25 },
-                { header: 'Corte', key: 'corteTexto', width: 28 },
-                { header: 'Prestamos completados', key: 'cantidad', width: 18 },
-                { header: 'Comision total (S/)', key: 'total', width: 18 },
-                { header: 'Fecha de pago', key: 'fechaPagoTexto', width: 16 },
-              ]}
-              filas={comisiones.map((c) => ({
-                ...c,
-                corteTexto: etiquetaCorte(c.corte),
-                fechaPagoTexto: formatFecha(c.fechaPago),
-              }))}
-            />
-          </div>
-
-          {comisiones.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-ink-soft">
-              No hay comisiones pendientes de pago.
-            </div>
-          ) : (
-            <ul className="space-y-2">
-              {comisiones.map((c) => (
-                <li
-                  key={c.key}
-                  className="rounded-2xl border border-l-4 border-line border-l-success bg-surface p-4"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="font-medium text-ink">{c.comisionistaNombre}</p>
-                    <p className="money font-bold text-success">S/ {c.total.toFixed(2)}</p>
-                  </div>
-                  <p className="mt-1 text-xs text-ink-soft">
-                    {c.cantidad} prestamo{c.cantidad > 1 ? 's' : ''} completado{c.cantidad > 1 ? 's' : ''} ·{' '}
-                    {etiquetaCorte(c.corte)} · Pago: {formatFecha(c.fechaPago)}
-                  </p>
-                  <button
-                    onClick={() => handleMarcarPagada(c)}
-                    disabled={procesandoComision === c.key}
-                    className="mt-3 w-full rounded-lg bg-success py-2 text-sm font-semibold text-white disabled:opacity-50"
-                  >
-                    {procesandoComision === c.key ? 'Marcando...' : '✓ Marcar como pagada'}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <button
-            onClick={() => setVerHistorialComisiones((v) => !v)}
-            className="mt-4 text-xs font-medium text-ink-soft underline"
-          >
-            {verHistorialComisiones ? 'Ocultar' : 'Ver'} historial de comisiones pagadas (
-            {comisionesPagadas.length})
-          </button>
-
-          {verHistorialComisiones && (
-            <div className="mt-2">
-              {comisionesPagadas.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-ink-soft">
-                  Todavia no marcaste ninguna comision como pagada.
-                </div>
-              ) : (
-                <ul className="space-y-2">
-                  {comisionesPagadas.map((c) => (
-                    <li
-                      key={c.key}
-                      className="rounded-2xl border border-line bg-paper p-4 opacity-80"
-                    >
-                      <div className="flex items-center justify-between">
-                        <p className="font-medium text-ink">{c.comisionistaNombre}</p>
-                        <p className="money font-bold text-ink-soft">S/ {c.total.toFixed(2)}</p>
-                      </div>
-                      <p className="mt-1 text-xs text-ink-soft">
-                        {c.cantidad} prestamo{c.cantidad > 1 ? 's' : ''} · {etiquetaCorte(c.corte)} ·{' '}
-                        Pago: {formatFecha(c.fechaPago)}
-                      </p>
-                      <button
-                        onClick={() => handleDeshacerPago(c)}
-                        disabled={procesandoComision === c.key}
-                        className="mt-3 w-full rounded-lg border border-line py-2 text-xs text-ink-soft disabled:opacity-50"
-                      >
-                        {procesandoComision === c.key ? 'Deshaciendo...' : 'Deshacer (me equivoque)'}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          <p className="mt-2 text-xs text-ink-soft">
-            Esta informacion es visible solo para el Usuario Maestro.
-          </p>
-        </section>
-      )}
+      {vista==='comision'&&<section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-extrabold text-ink">Pago de comisiones</h2><p className="text-xs text-ink-soft">Selecciona los préstamos que deseas liquidar. Registra el pago después de entregar el dinero.</p></div><BotonExportarExcel nombreArchivo="comisiones_comisionistas" nombreHoja="Comisiones" label="Excel" columnas={[{header:'Comisionista',key:'comisionistaNombre',width:25},{header:'Cliente',key:'nombre',width:25},{header:'Préstamo',key:'numero',width:20},{header:'Capital',key:'capital',width:15},{header:'Comisión',key:'comision',width:15},{header:'Estado',key:'estado',width:15},{header:'Fecha programada',key:'fechaPagoTexto',width:20},{header:'Pago registrado',key:'pagadaTexto',width:20}]} filas={[...comisiones.map(g=>({...g,estado:'Pendiente'})),...comisionesPagadas.map(g=>({...g,estado:'Pagada'}))].flatMap(g=>g.detalle.map(p=>({...p,comisionistaNombre:g.comisionistaNombre,estado:g.estado,fechaPagoTexto:formatFecha(g.fechaPago),pagadaTexto:formatFecha(p.pagadaEn)})))}/></div>
+        <div className="grid grid-cols-2 gap-3"><div className="rounded-xl bg-brand p-4 text-white"><p className="text-xs text-white/80">Pendiente de liquidar</p><p className="money text-xl font-extrabold">{dinero(comisiones.reduce((s,g)=>s+g.total,0))}</p><p className="text-xs">{comisiones.reduce((s,g)=>s+g.cantidad,0)} comisiones</p></div><div className="rounded-xl border border-line bg-surface p-4"><p className="text-xs text-ink-soft">Pagado histórico</p><p className="money text-xl font-extrabold text-success">{dinero(comisionesPagadas.reduce((s,g)=>s+g.total,0))}</p><p className="text-xs text-ink-soft">{comisionesPagadas.reduce((s,g)=>s+g.cantidad,0)} comisiones</p></div></div>
+        {avisoComision&&<p role="status" className="rounded-xl border border-line bg-surface p-3 text-sm">{avisoComision}</p>}
+        {!comisiones.length&&<p className="rounded-xl border border-dashed border-line p-5 text-center text-sm text-ink-soft">No hay comisiones pendientes.</p>}
+        {comisiones.map(g=>{const elegidas=seleccionGrupo(g);const todas=elegidas.length===g.detalle.length;return <section key={g.key} className="overflow-hidden rounded-2xl border border-line bg-surface">
+          <header className="flex items-center justify-between gap-2 bg-brand-soft p-4"><div><h3 className="font-bold text-brand">{g.comisionistaNombre}</h3><p className="text-xs text-ink-soft">{etiquetaCorte(g.corte)} · Pago programado: {formatFecha(g.fechaPago)}</p><p className="text-xs text-ink-soft">{g.cantidad} pendientes</p></div><p className="money font-extrabold text-brand">{dinero(g.total)}</p></header>
+          <label className="flex items-center gap-2 border-b border-line p-3 text-sm font-semibold"><input type="checkbox" checked={todas} disabled={!!procesandoComision} onChange={()=>setSeleccionComisiones(prev=>({...prev,[g.key]:todas?[]:g.prestamoIds}))} className="h-5 w-5 accent-brand"/>Seleccionar todos</label>
+          <div className="divide-y divide-line">{g.detalle.map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 p-3"><input type="checkbox" aria-label={'Seleccionar comisión de '+p.nombre+' '+p.numero} checked={elegidas.some(x=>x.id===p.id)} disabled={!!procesandoComision} onChange={()=>elegirComision(g,p.id)} className="h-5 w-5 shrink-0 accent-brand"/><div className="min-w-0 flex-1"><p className="break-words text-sm font-bold">{p.nombre}</p><p className="text-xs font-semibold text-brand">Préstamo {p.numero}</p><p className="text-xs text-ink-soft">Capital: {dinero(p.capital)}</p>{p.clienteId&&<Link to={'/clientes/'+p.clienteId+'?seccion=prestamos'} className="text-xs font-semibold text-brand underline">Ver préstamos</Link>}</div><div className="text-right"><p className="money font-bold text-success">{dinero(p.comision)}</p><button type="button" disabled={!!procesandoComision} onClick={()=>handleMarcarPagada(g,[p.id])} className="mt-1 rounded-lg border border-brand/30 px-3 py-1.5 text-xs font-bold text-brand disabled:opacity-50">Pagar esta</button></div></div>)}</div>
+          <footer className="space-y-2 border-t border-line p-3"><div className="flex justify-between text-sm"><span>{elegidas.length} seleccionadas</span><strong className="money">{dinero(elegidas.reduce((s,p)=>s+p.comision,0))}</strong></div><div className="flex flex-wrap gap-2"><button type="button" disabled={!elegidas.length||!!procesandoComision} onClick={()=>handleMarcarPagada(g,elegidas.map(p=>p.id))} className="flex-1 rounded-lg bg-brand px-3 py-3 text-xs font-bold text-white disabled:opacity-40">Pagar seleccionadas</button><button type="button" disabled={!!procesandoComision} onClick={()=>handleMarcarPagada(g,g.prestamoIds)} className="flex-1 rounded-lg border border-brand px-3 py-3 text-xs font-bold text-brand disabled:opacity-40">Pagar todas · {dinero(g.total)}</button></div></footer>
+        </section>})}
+        <button type="button" onClick={()=>setVerHistorialComisiones(v=>!v)} className="w-full rounded-xl border border-line bg-surface p-3 text-sm font-bold text-brand">{verHistorialComisiones?'Ocultar':'Ver'} historial de comisiones pagadas ({comisionesPagadas.reduce((s,g)=>s+g.cantidad,0)})</button>
+        {verHistorialComisiones&&<div className="space-y-3">{comisionesPagadas.map(g=><section key={g.key} className="rounded-xl border border-line bg-surface p-3"><div className="flex justify-between gap-2"><h3 className="font-bold">{g.comisionistaNombre}</h3><strong className="money text-success">{dinero(g.total)}</strong></div><p className="text-xs text-ink-soft">{etiquetaCorte(g.corte)} · {formatFecha(g.fechaPago)}</p><div className="mt-2 divide-y divide-line">{g.detalle.map(p=><div key={p.id} className="flex items-center justify-between gap-2 py-3"><div className="min-w-0"><p className="break-words text-sm font-semibold">{p.nombre}</p><p className="text-xs text-ink-soft">Préstamo {p.numero} · {formatFecha(p.pagadaEn)}</p></div><div className="text-right"><p className="money text-sm font-bold text-success">{dinero(p.comision)}</p><button type="button" disabled={!!procesandoComision} onClick={()=>handleDeshacerPago(g,[p.id])} className="text-xs text-ink-soft underline disabled:opacity-40">Deshacer</button></div></div>)}</div></section>)}{!comisionesPagadas.length&&<p className="text-sm text-ink-soft">Sin pagos registrados.</p>}</div>}
+      </section>}
 
       {vista === 'riesgosos' && (
         <section>
