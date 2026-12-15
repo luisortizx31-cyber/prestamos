@@ -951,7 +951,7 @@ function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
     <div className="rounded-xl border border-line bg-paper p-3">
       <p className="mb-2 text-xs font-bold text-ink">Desglose del préstamo</p>
       <div className="grid grid-cols-3 gap-2">{campo('Capital',moneda(capital))}{campo('Interés',p.montoInteres!=null?moneda(Number(p.montoInteres)):'—')}{campo('Seguro',moneda(Number(p.montoSeguro||0)))}</div>
-      {p.montoTotalAPagar!=null&&<div className="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-line pt-2"><span className="text-xs font-semibold text-ink-soft">Total pactado</span><span className="money text-base font-extrabold text-ink">{moneda(Number(p.montoTotalAPagar))}</span></div>}
+      {p.montoTotalAPagar!=null&&<div className="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-line pt-2"><span className="text-xs font-semibold text-ink-soft">Total pactado</span><span className="money text-base font-extrabold text-ink">{moneda(Number(p.montoTotalAPagar)+Number(p.montoSeguro||0))}</span></div>}
     </div>
     {cancelado&&p.fechaCompletado&&<p className="text-xs text-success">Cancelado: {fechaCorta(p.fechaCompletado)}</p>}
     {p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO&&p.motivoRechazoCredito&&<p className="rounded-lg bg-danger-soft p-2 text-xs text-danger">Motivo: {p.motivoRechazoCredito}</p>}

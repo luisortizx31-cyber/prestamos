@@ -462,7 +462,7 @@ export default function RegistroPrestamo({ clienteId, prestamoId, prestamoOrigen
                     <div className="rounded-xl border-2 border-brand bg-surface px-3 py-2.5 mt-1">
                       <FilaResumen
                         label="Total a cobrar"
-                        valor={preview.montos.montoTotalAPagar}
+                        valor={Math.round((preview.montos.montoTotalAPagar + preview.montos.montoSeguro) * 100) / 100}
                         grande
                       />
                     </div>
