@@ -7,4 +7,4 @@ export async function numeracionPrestamos(accion,datos={}){
   if(!res.ok)throw new Error(data.error||'No se pudo completar la numeración')
   return data
 }
-export function numeroVisible(p){return Number.isSafeInteger(p?.numeroPrestamo)&&p.numeroPrestamo>0?'N.º '+String(p.numeroPrestamo).padStart(4,'0'):'Sin número asignado'}
+export function numeroVisible(p){return !p?'—':p.estadoSolicitud==='pendiente'?'Por aprobar':p.estadoSolicitud==='rechazado'?'Sin número (rechazado)':Number.isSafeInteger(p.numeroCliente)&&p.numeroCliente>0?'N.º '+String(p.numeroCliente).padStart(3,'0'):'Pendiente de numeración'}

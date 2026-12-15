@@ -119,7 +119,7 @@ export async function crearPrestamoConCronograma(params) {
 
   await batch.commit()
   // No revertir un préstamo ya creado si la asignación temporalmente falla.
-  try{await numeracionPrestamos('asignar',{prestamoId:prestamoRef.id})}catch(e){console.warn('Numeración pendiente:',e.message)}
+  if(autoAprobar)try{await numeracionPrestamos('asignar',{prestamoId:prestamoRef.id})}catch(e){console.warn('Numeración pendiente:',e.message)}
 
   // Aviso push al Maestro: solo tiene sentido si de verdad queda una
   // solicitud pendiente de su aprobacion (si el propio Maestro se

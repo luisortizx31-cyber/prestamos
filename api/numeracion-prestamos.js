@@ -22,41 +22,39 @@ export default async function handler(req,res){
       const p=snap.docs[0]?.data()
       return res.status(200).json({clienteId:p?.clienteId||null})
     }
-    if(accion==='migrar'){
-      if(perfil.role!=='master')return res.status(403).json({error:'Solo el Maestro puede numerar préstamos antiguos'})
-      const snap=await db.collection('prestamos').get()
-      const existentes=snap.docs.filter(d=>Number.isSafeInteger(d.data().numeroPrestamo)&&d.data().numeroPrestamo>0)
-      const numeros=existentes.map(d=>d.data().numeroPrestamo)
-      if(new Set(numeros).size!==numeros.length)return res.status(409).json({error:'Hay números duplicados; no se modificó la numeración'})
-      const max=numeros.reduce((a,b)=>Math.max(a,b),0)
-      await db.runTransaction(async tx=>{const c=await tx.get(contador);tx.set(contador,{ultimo:Math.max(c.data()?.ultimo||0,max),inicializado:true},{merge:true})})
-      const pendientes=snap.docs.filter(d=>!Number.isSafeInteger(d.data().numeroPrestamo)||d.data().numeroPrestamo<1).sort((a,b)=>{
-        const tiempo=d=>d.data().creadoEn?.toMillis?.()??d.data().fechaInicio?.toMillis?.()??0
-        return tiempo(a)-tiempo(b)||a.id.localeCompare(b.id)
-      })
-      let asignados=0
-      for(const item of pendientes.slice(0,100)){
-        const cambiado=await db.runTransaction(async tx=>{
-          const [c,p]=await Promise.all([tx.get(contador),tx.get(item.ref)])
-          if(!p.exists||(Number.isSafeInteger(p.data().numeroPrestamo)&&p.data().numeroPrestamo>0))return false
-          const n=(c.data().ultimo||0)+1
-          tx.update(contador,{ultimo:n});tx.update(item.ref,{numeroPrestamo:n});return true
-        })
-        if(cambiado)asignados++
-      }
-      return res.status(200).json({asignados,restantes:Math.max(0,pendientes.length-100)})
-    }
+    const aprobado=p=>p.estadoSolicitud==null||p.estadoSolicitud==='aprobado'
+    const valido=n=>Number.isSafeInteger(n)&&n>0
+    const tiempo=v=>v?.toMillis?.()??(Number.isFinite(Date.parse(v))?Date.parse(v):0)
     if(accion==='asignar'){
       if(typeof prestamoId!=='string'||!prestamoId||prestamoId.includes('/'))return res.status(400).json({error:'Préstamo inválido'})
       const ref=db.doc('prestamos/'+prestamoId)
       const result=await db.runTransaction(async tx=>{
-        const [c,p]=await Promise.all([tx.get(contador),tx.get(ref)])
-        if(!p.exists||(perfil.role!=='master'&&p.data().comisionistaId!==uid))return {error:'Préstamo no disponible',status:403}
-        if(Number.isSafeInteger(p.data().numeroPrestamo)&&p.data().numeroPrestamo>0)return {numero:p.data().numeroPrestamo}
-        if(!c.data()?.inicializado)return {error:'El Maestro debe inicializar la numeración en Ajustes',status:409}
-        const n=c.data().ultimo+1
-        tx.update(contador,{ultimo:n});tx.update(ref,{numeroPrestamo:n})
-        return {numero:n}
+        const p=await tx.get(ref)
+        if(!p.exists)return {error:'Préstamo no disponible',status:404}
+        const dato=p.data(),clienteId=dato.clienteId
+        if(typeof clienteId!=='string'||!clienteId||clienteId.includes('/'))return {error:'Cliente inválido',status:400}
+        const cliente=await tx.get(db.doc('clientes/'+clienteId))
+        if(!cliente.exists||(perfil.role!=='master'&&(cliente.data().comisionistaId!==uid||dato.comisionistaId!==uid)))return {error:'Acceso no autorizado',status:403}
+        if(!aprobado(dato))return {numero:null}
+        const contadorCliente=db.doc('contadoresCliente/'+clienteId)
+        const [contadorSnap,lista]=await Promise.all([tx.get(contadorCliente),tx.get(db.collection('prestamos').where('clienteId','==',clienteId))])
+        const historico=lista.docs.filter(d=>aprobado(d.data()))
+        const existentes=historico.filter(d=>valido(d.data().numeroCliente))
+        const nums=existentes.map(d=>d.data().numeroCliente)
+        if(new Set(nums).size!==nums.length)return {error:'Numeración individual duplicada; requiere revisión',status:409}
+        let ultimo=Math.max(contadorSnap.data()?.ultimo||0,...nums,0)
+        const pendientes=historico.filter(d=>!valido(d.data().numeroCliente)).sort((a,b)=>{
+          const fecha=d=>tiempo(d.data().fechaAprobacionCredito)||tiempo(d.data().creadoEn)||tiempo(d.data().fechaInicio)
+          return fecha(a)-fecha(b)||a.id.localeCompare(b.id)
+        })
+        let numero=valido(dato.numeroCliente)?dato.numeroCliente:null
+        const asignados={}
+        for(const d of pendientes.slice(0,400)){
+          ultimo++;tx.update(d.ref,{numeroCliente:ultimo});asignados[d.id]=ultimo
+          if(d.id===prestamoId)numero=ultimo
+        }
+        if(pendientes.length)tx.set(contadorCliente,{ultimo},{merge:true})
+        return {numero,asignados,restantes:Math.max(0,pendientes.length-400)}
       })
       return res.status(result.status||200).json(result)
     }

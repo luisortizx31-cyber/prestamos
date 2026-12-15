@@ -1,3 +1,4 @@
+import { numeracionPrestamos } from './numeracionPrestamos'
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore'
 import { db } from '../config/firebase'
 import { ESTADO_SOLICITUD } from '../models/prestamo'
@@ -12,6 +13,7 @@ export async function aprobarSolicitudCredito(prestamoId) {
     estadoSolicitud: ESTADO_SOLICITUD.APROBADO,
     fechaAprobacionCredito: serverTimestamp(),
   })
+  try{await numeracionPrestamos('asignar',{prestamoId})}catch(e){console.warn('Numeración pendiente:',e.message)}
 }
 
 /**

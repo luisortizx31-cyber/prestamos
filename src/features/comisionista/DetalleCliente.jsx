@@ -79,7 +79,7 @@ export default function DetalleCliente() {
       }
       setPrestamos(listaPrestamos)
       // Recuperar números pendientes de préstamos creados tras inicializar el contador.
-      for(const p of listaPrestamos.filter(p=>!p.numeroPrestamo&&(esMaestro||p.comisionistaId===usuarioAuth?.uid))){try{const r=await numeracionPrestamos('asignar',{prestamoId:p.id});setPrestamos(prev=>prev.map(x=>x.id===p.id?{...x,numeroPrestamo:r.numero}:x))}catch{break}}
+      for(const p of listaPrestamos.filter(p=>!p.numeroCliente&&solicitudEstaAprobada(p)&&(esMaestro||p.comisionistaId===usuarioAuth?.uid))){try{const r=await numeracionPrestamos('asignar',{prestamoId:p.id});setPrestamos(prev=>prev.map(x=>r.asignados?.[x.id]?{...x,numeroCliente:r.asignados[x.id]}:x.id===p.id&&r.numero?{...x,numeroCliente:r.numero}:x))}catch{break}}
 
       const nuevoEstado = await recalcularEstadoCliente(
         clienteId,
@@ -193,7 +193,7 @@ export default function DetalleCliente() {
   const prestamosHistoricos=prestamosOrdenados.filter(p=>idsHistorial.has(p.id))
   const vistaActual=vistaPrestamos==='pendientes'&&!prestamosPendientes.length?'activos':vistaPrestamos
   const categoriasHistorial=[{id:'todos',nombre:'Todos',lista:prestamosHistoricos},{id:'cancelados',nombre:'Cancelados',lista:prestamosCancelados},{id:'renovados',nombre:'Renovados',lista:prestamosRenovados},{id:'rechazados',nombre:'Rechazados',lista:prestamosRechazados}]
-  const historialFiltrado=(categoriasHistorial.find(x=>x.id===filtroHistorial)?.lista||prestamosHistoricos).filter(p=>!buscarHistorial.trim()||(p.numeroPrestamo!=null&&String(p.numeroPrestamo).padStart(4,'0').includes(buscarHistorial.trim())))
+  const historialFiltrado=(categoriasHistorial.find(x=>x.id===filtroHistorial)?.lista||prestamosHistoricos).filter(p=>!buscarHistorial.trim()||(p.numeroCliente!=null&&String(p.numeroCliente).padStart(3,'0').includes(buscarHistorial.trim())))
   const prestamosVisibles=vistaActual==='historial'?historialFiltrado:vistaActual==='pendientes'?prestamosPendientes:prestamosActivos
   const tabsPrestamos=[{id:'activos',nombre:'Activos',cantidad:prestamosActivos.length},...(prestamosPendientes.length?[{id:'pendientes',nombre:'Por aprobar',cantidad:prestamosPendientes.length}]:[]),{id:'historial',nombre:'Historial',cantidad:prestamosHistoricos.length}]
   function cambiarVista(id){setPrestamoExpandido(null);setVistaPrestamos(id);setFiltroHistorial('todos');setBuscarHistorial('')}
@@ -299,7 +299,7 @@ export default function DetalleCliente() {
         {vistaActual==='historial'&&<section className="space-y-3 rounded-2xl border border-line bg-surface p-3">
           <div><h3 className="font-bold text-ink">Historial de préstamos</h3><p className="text-xs text-ink-soft">Consulta operaciones anteriores y solicitudes rechazadas.</p></div>
           <div className="grid grid-cols-3 gap-2">{categoriasHistorial.slice(1).map((t,i)=><button key={t.id} type="button" aria-pressed={filtroHistorial===t.id} onClick={()=>{setFiltroHistorial(filtroHistorial===t.id?'todos':t.id);setPrestamoExpandido(null)}} className={'rounded-xl border px-1 py-3 text-center '+(filtroHistorial===t.id?'border-brand bg-brand-soft':'border-line bg-paper')}><span className={'block text-lg font-extrabold '+['text-success','text-brand','text-danger'][i]}>{t.lista.length}</span><span className="text-[11px] font-semibold">{t.nombre}</span></button>)}</div>
-          <label className="block text-xs font-semibold text-ink-soft">Buscar por número<input type="search" inputMode="numeric" value={buscarHistorial} onChange={e=>{setBuscarHistorial(e.target.value.replace(/\D/g,''));setPrestamoExpandido(null)}} placeholder="Ej. 0107" className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm text-ink"/></label>
+          <label className="block text-xs font-semibold text-ink-soft">Buscar por número<input type="search" inputMode="numeric" value={buscarHistorial} onChange={e=>{setBuscarHistorial(e.target.value.replace(/\D/g,''));setPrestamoExpandido(null)}} placeholder="Ej. 003" className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm text-ink"/></label>
           <div className="flex items-center justify-between text-xs text-ink-soft"><span>{prestamosVisibles.length} resultado(s)</span>{filtroHistorial!=='todos'&&<button type="button" className="font-bold text-brand" onClick={()=>{setFiltroHistorial('todos');setPrestamoExpandido(null)}}>Ver todo el historial</button>}</div>
         </section>}
         {vistaActual==='pendientes'&&<p className="rounded-xl bg-gold-soft p-3 text-xs text-gold">Estas solicitudes todavía no están aprobadas y no se incluyen en el saldo activo.</p>}
