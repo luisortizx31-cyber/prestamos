@@ -1,6 +1,6 @@
 import { PreferenciasPantalla, MenuPantalla } from '../shared/PreferenciasPantalla'
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { AvatarBusqueda } from '../shared/AvatarBusqueda'
 import { VisorFoto } from '../shared/VisorFoto'
 import { collection, collectionGroup, query, where, onSnapshot, getDocs } from 'firebase/firestore'
@@ -12,7 +12,7 @@ import {
   activarNotificacionesPush,
   escucharNotificacionesEnPrimerPlano,
 } from '../../services/notificacionesPushService'
-import { ESTADO_SOLICITUD, ESTADO_CUOTA } from '../../models/prestamo'
+import { ESTADO_SOLICITUD, ESTADO_CUOTA, solicitudEstaAprobada } from '../../models/prestamo'
 import TabCobranza from './tabs/TabCobranza'
 import TabComisionistas from './tabs/TabComisionistas'
 import TabSolicitudesCredito from './tabs/TabSolicitudesCredito'
@@ -29,11 +29,21 @@ const TABS = [
   { id: 'solicitudes', label: 'Solicitudes', icon: '📝', Componente: TabSolicitudesCredito },
   { id: 'clientes', label: 'Clientes', icon: '👥', Componente: TabCobranza },
   { id: 'mi-cartera', label: 'Mi Cartera', icon: '🧑‍💻', Componente: TabMiCartera },
-  { id: 'reportes', label: 'Reportes y Caja', icon: '📊', Componente: TabReportesCaja },
-  { id: 'ajustes', label: 'Ajustes', icon: '⚙️', Componente: TabAjustes },
+  { id: 'reportes', label: 'Centro financiero', icon: '📊', Componente: TabReportesCaja },
+  { id: 'ajustes', label: 'Configuración', icon: '⚙️', Componente: TabAjustes },
 ]
 
 
+const MENU_MAESTRO=[
+  {...TABS.find(t=>t.id==='inicio'),icono:'home'},
+  ...['clientes','mi-cartera','comisionistas','solicitudes'].map((id,i)=>({...TABS.find(t=>t.id===id),grupo:'Gestión de cartera',icono:['users','wallet','briefcase','clipboard'][i]})),
+  {...TABS.find(t=>t.id==='vencimientos'),grupo:'Cobranzas',icono:'calendar'},
+  {id:'conciliacion',label:'Conciliación de caja',grupo:'Cobranzas',icono:'shield'},
+  {...TABS.find(t=>t.id==='reportes'),grupo:'Finanzas',icono:'chart'},
+  {id:'comisiones',label:'Comisiones',grupo:'Finanzas',icono:'wallet'},
+  {id:'movimientos',label:'Movimientos y reportes',grupo:'Finanzas',icono:'clipboard'},
+  {...TABS.find(t=>t.id==='ajustes'),grupo:'Administración',icono:'settings'}
+]
 function normalizarBusqueda(valor) {
   return String(valor ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 }
@@ -85,7 +95,7 @@ function BuscadorGlobalClientes({ maestroId }) {
           className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none" />
         {texto && <button type="button" aria-label="Limpiar búsqueda" onClick={()=>{setTexto('');setLimite(20)}} className="text-ink-soft px-1">✕</button>}
       </div>
-      {!buscar && <p className="mt-2 text-xs text-ink-soft">Busca en todos los comisionistas y en tu cartera.</p>}
+      {!buscar && <p className="mt-2 text-xs text-ink-soft">Busca en todos los comisionistas y en tu cartera. Selecciona al cliente para consultar su ficha o registrar un préstamo.</p>}
       {buscar && error && <div role="alert" className="mt-3 text-sm text-danger">No se pudo cargar la cartera. <button type="button" onClick={()=>{setError(false);setIntento(n=>n+1)}} className="underline">Reintentar</button></div>}
       {buscar && !error && !datos && <p role="status" className="mt-3 text-sm text-ink-soft">Buscando clientes…</p>}
       {buscar && datos && !error && <>
@@ -95,7 +105,7 @@ function BuscadorGlobalClientes({ maestroId }) {
             <AvatarBusqueda cliente={cl} onVer={setFotoAmpliada}/>
             <Link to={'/clientes/'+cl.id} className="flex min-w-0 flex-1 items-center justify-between gap-2">
               <div className="min-w-0"><p className="break-words font-semibold text-ink">{cl.nombre || 'Sin nombre'}</p><p className="mt-1 text-xs font-semibold text-brand">Comisionista: {cl.comisionista}</p></div>
-              <span className="text-ink-soft" aria-hidden="true">›</span>
+              <span className="shrink-0 rounded-lg bg-brand-soft px-3 py-2 text-xs font-bold text-brand">Abrir ficha ›</span>
             </Link></div>)}
         </div>
         {!resultados.length && <p className="py-3 text-sm text-ink-soft">No se encontraron clientes.</p>}
@@ -108,6 +118,7 @@ function BuscadorGlobalClientes({ maestroId }) {
 
 export default function PanelMaestro() {
   const { usuarioAuth } = useAuth()
+  const navigate=useNavigate()
   const [params,setParams]=useSearchParams()
   const [tabGuardada, setTab] = useState(() => {
     try { const id=localStorage.getItem('prestamos:tabMaestro'); return TABS.some(t=>t.id===id)?id:'inicio' } catch { return 'inicio' }
@@ -115,8 +126,10 @@ export default function PanelMaestro() {
   const vistaUrl=params.get('vista')
   const tabActiva=TABS.some(t=>t.id===vistaUrl)?vistaUrl:tabGuardada
   function setTabActiva(id) {
+    if(id==='conciliacion'){navigate('/conciliacion');return}
+    if(id==='comisiones'||id==='movimientos'){setTab('reportes');setParams({vista:'reportes',modulo:id==='comisiones'?'comision':'movimientos'},{replace:true});return}
     setTab(id)
-    setParams(prev=>{const next=new URLSearchParams(prev);next.set('vista',id);return next},{replace:true})
+    setParams(prev=>{const next=new URLSearchParams(prev);next.set('vista',id);next.delete('modulo');return next},{replace:true})
     try { localStorage.setItem('prestamos:tabMaestro', id) } catch { /* storage unavailable */ }
   }
   const [pendientes, setPendientes] = useState({ solicitudes: 0, cobros: 0, recalendarizaciones: 0 })
@@ -197,8 +210,8 @@ export default function PanelMaestro() {
   const Componente = tab.Componente
 
   return (
-    <div className="panel-adaptable min-h-screen bg-paper pb-10">
-      <MenuPantalla items={TABS} activo={tabActiva} onSelect={setTabActiva}/>
+    <div className="panel-maestro panel-adaptable min-h-screen bg-paper pb-10">
+      <MenuPantalla items={MENU_MAESTRO.map(t=>({...t,contador:t.id==='solicitudes'?pendientes.solicitudes:t.id==='conciliacion'?pendientes.cobros+pendientes.recalendarizaciones:0}))} activo={tabActiva==='reportes'&&params.get('modulo')==='comision'?'comisiones':tabActiva==='reportes'&&params.get('modulo')==='movimientos'?'movimientos':tabActiva} onSelect={setTabActiva}/>
       <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3">
         <h1 className="text-base font-extrabold text-ink">{tab.label}</h1>
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -246,7 +259,7 @@ export default function PanelMaestro() {
           </span>
 
           <p className="flex-1 min-w-[12rem] text-sm text-gold">
-            <span className="font-semibold">Tenes cosas por aprobar: </span>
+            <span className="font-semibold">Operaciones por aprobar: </span>
             {[
               pendientes.solicitudes > 0 &&
                 `${pendientes.solicitudes} solicitud${pendientes.solicitudes !== 1 ? 'es' : ''} de prestamo`,
@@ -291,18 +304,38 @@ export default function PanelMaestro() {
           </div>
           <div className="relative -mt-10"><BuscadorGlobalClientes maestroId={usuarioAuth?.uid} />
           </div>
+          <ResumenInicioMaestro pendientes={pendientes} onSelect={setTabActiva}/>
           <CentroVencimientos maestroId={usuarioAuth?.uid} resumen onAbrir={()=>setTabActiva('vencimientos')} />
           <div className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <p className="text-xs font-bold text-ink-soft uppercase">Operaciones por revisar</p>
             <p className="money mt-1 text-2xl font-extrabold text-ink">{totalPendientes}</p>
             <p className="mt-1 text-xs text-ink-soft">{pendientes.solicitudes} solicitudes · {pendientes.cobros} cobros · {pendientes.recalendarizaciones} recalendarizaciones</p>
           </div>
-          <div className="atajos-adaptables mb-6 grid grid-cols-2 gap-3">
+          <div className="atajos-maestro-movil atajos-adaptables mb-6 grid grid-cols-2 gap-3">
             {TABS.filter(t=>t.id!=='inicio'&&t.id!=='vencimientos').map(t=><button key={t.id} onClick={()=>setTabActiva(t.id)} className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">{t.icon}</span><span className="text-sm font-bold text-ink">{t.label}</span></button>)}
             <Link to="/conciliacion" className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">💰</span><span className="text-sm font-bold text-ink">Conciliación de caja</span></Link>
           </div>
-        </> : tab.id === 'vencimientos' ? <CentroVencimientos maestroId={usuarioAuth?.uid} /> : <Componente />}
+        </> : tab.id === 'vencimientos' ? <CentroVencimientos maestroId={usuarioAuth?.uid} /> : <Componente key={tab.id==='reportes'?params.get('modulo')||'resumen':tab.id} moduloInicial={params.get('modulo')}/>}
       </main>
     </div>
   )
+}
+
+function ResumenInicioMaestro({pendientes,onSelect}){
+ const [datos,setDatos]=useState(null)
+ const [error,setError]=useState(false)
+ useEffect(()=>{
+  let activo=true
+  Promise.all([getDocs(collection(db,'clientes')),getDocs(collection(db,'prestamos'))]).then(([cs,ps])=>{
+   if(!activo)return
+   const aprobados=ps.docs.map(d=>d.data()).filter(solicitudEstaAprobada)
+   const vigentes=aprobados.filter(p=>!p.renovado&&!(Number(p.totalCuotas)>0&&Number(p.cuotasPagadas||0)>=Number(p.totalCuotas)))
+   setDatos({clientes:cs.size,activos:vigentes.length,cancelados:aprobados.filter(p=>!p.renovado&&Number(p.totalCuotas)>0&&Number(p.cuotasPagadas||0)>=Number(p.totalCuotas)).length,capital:vigentes.reduce((s,p)=>s+Number(p.montoPrestado||0),0)})
+  }).catch(()=>{if(activo)setError(true)})
+  return()=>{activo=false}
+ },[])
+ const moneda=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
+ return <section className="mb-4 space-y-3"><div><h2 className="text-lg font-extrabold">Resumen del negocio</h2><p className="text-xs text-ink-soft">Indicadores de cartera y operaciones pendientes.</p></div><div className="resumen-maestro-grid grid grid-cols-2 gap-3">{[
+ ['Clientes registrados',datos?.clientes,'clientes'],['Préstamos activos',datos?.activos,'clientes'],['Capital original de activos',datos?moneda(datos.capital):null,'reportes'],['Préstamos cancelados',datos?.cancelados,'clientes'],['Solicitudes por aprobar',pendientes.solicitudes,'solicitudes'],['Cobros por verificar',pendientes.cobros,'conciliacion']
+ ].map(([label,v,id])=><button type="button" key={label} onClick={()=>onSelect(id)} className="rounded-xl border border-line bg-surface p-4 text-left"><p className="text-xs font-semibold text-ink-soft">{label}</p><p className="money mt-2 text-xl font-extrabold text-brand">{v??'—'}</p></button>)}</div>{error&&<p className="text-xs text-danger">No se pudo consultar el resumen de cartera.</p>}<p className="text-xs text-ink-soft">El capital original de préstamos activos no equivale al saldo pendiente ni al dinero disponible en caja.</p></section>
 }

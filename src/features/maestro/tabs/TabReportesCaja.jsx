@@ -15,7 +15,7 @@ import { ESTADO_CUOTA, ESTADO_SOLICITUD, METODO_PAGO, solicitudEstaAprobada } fr
 
 const MESES_RIESGO = 4
 
-export default function TabReportesCaja() {
+export default function TabReportesCaja({moduloInicial}={}) {
   const [resumen, setResumen] = useState(null)
   const [comisiones, setComisiones] = useState([])
   const [comisionesPagadas, setComisionesPagadas] = useState([])
@@ -27,7 +27,7 @@ export default function TabReportesCaja() {
   const [rawData, setRawData] = useState({ prestamos: [], cuotasPagadas: [] })
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState(null)
-  const [vista, setVista] = useState('resumen')
+  const [vista, setVista] = useState(()=>['comision','movimientos','reportes'].includes(moduloInicial)?moduloInicial:'resumen')
   const [periodo,setPeriodo]=useState('hoy')
   const [filtroComisionista,setFiltroComisionista]=useState('')
   const [filtroMetodo,setFiltroMetodo]=useState('todos')

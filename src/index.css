@@ -133,3 +133,5 @@ body:has(.inicio-global) { padding-bottom:72px; }
  html:not([data-vista="movil"]) .fila-cliente-compacta{grid-template-columns:minmax(0,2fr) minmax(0,1.15fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.3fr);gap:16px}
  html:not([data-vista="movil"]) :is(.fila-prestamo-accion,.fila-cliente-identidad,.fila-cliente-acciones){grid-column:auto}
 }
+
+@media(min-width:1000px){html:not([data-vista="movil"]) .panel-maestro .atajos-maestro-movil{display:none}html:not([data-vista="movil"]) body:has(.panel-adaptable .menu-pc) .inicio-global{display:none}html:not([data-vista="movil"]) .panel-adaptable:has(.menu-plegado){padding-left:76px}html:not([data-vista="movil"]) .menu-pc.menu-plegado{width:76px}html:not([data-vista="movil"]) .menu-plegado .menu-texto{display:none}html:not([data-vista="movil"]) .resumen-maestro-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
