@@ -148,11 +148,11 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
     item.atraso=Math.max(item.atraso,f.atraso)
   }
   const baseVista=vista==='general'?general:vista==='vencidos'?[...deudoresAgrupados.values()]:filas.filter(f=>f.g===vista)
-  const coincide=f=>!termino||[f.nombre,f.dni,f.telefono,f.comisionista].some(v=>normalizar(v).includes(termino))
+  const coincide=f=>!termino||[f.nombre,f.dni,f.telefono,f.comisionista].some(v=>termino.split(/\s+/).every(palabra=>normalizar(v).includes(palabra)))
   const pendientes=baseVista.filter(f=>!contactadoHoy(f))
   const enviados=baseVista.filter(f=>enviadoEn(f,fechaHistorial))
   const visibles=(filtroContacto==='enviados'?enviados:filtroContacto==='pendientes'&&estadoContactos==='listo'?pendientes:baseVista).filter(coincide).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
-  const historialFecha=Object.entries(contactos).flatMap(([id,c])=>(c.historial||[]).filter(h=>dia(h.fecha)===fechaHistorial).map(h=>({id,...h}))).filter(h=>!filtro||fuentes.clientes?.some(c=>c.id===h.id&&c.comisionistaId===filtro)).filter(h=>!termino||normalizar(h.nombre||fuentes.clientes?.find(c=>c.id===h.id)?.nombre).includes(termino)).sort((a,b)=>(b.fecha?.toMillis?.()||0)-(a.fecha?.toMillis?.()||0))
+  const historialFecha=Object.entries(contactos).flatMap(([id,c])=>(c.historial||[]).filter(h=>dia(h.fecha)===fechaHistorial).map(h=>({id,...h}))).filter(h=>!filtro||fuentes.clientes?.some(c=>c.id===h.id&&c.comisionistaId===filtro)).filter(h=>!termino||termino.split(/\s+/).every(palabra=>normalizar(h.nombre||fuentes.clientes?.find(c=>c.id===h.id)?.nombre).includes(palabra))).sort((a,b)=>(b.fecha?.toMillis?.()||0)-(a.fecha?.toMillis?.()||0))
   const opcionesExportar=[{id:'general',label:'Todos (vencidos, hoy y próximos 3 días)'},{id:'vencidos',label:'Solo vencidos (todos los atrasos)'},...GRUPOS]
   const tituloGrupo=opcionesExportar.find(o=>o.id===vista)?.label||'Todos'
   const historialGrupo=historialFecha.filter(h=>vista==='general'||h.grupo===vista)

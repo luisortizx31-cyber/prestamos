@@ -73,7 +73,7 @@ export default function TabCobranza() {
   const clientesFiltrados = useMemo(() => {
     const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
     const termino=normalizar(busqueda)
-    return clientes.filter(c=>(!filtroCartera||c.comisionistaId===filtroCartera)&&(!termino||[c.nombre,c.dni,c.telefono].some(v=>normalizar(v).includes(termino))))
+    return clientes.filter(c=>(!filtroCartera||c.comisionistaId===filtroCartera)&&(!termino||[c.nombre,c.dni,c.telefono].some(v=>termino.split(/\s+/).every(palabra=>normalizar(v).includes(palabra)))))
   }, [clientes,busqueda,filtroCartera])
 
   // Agrupar por comisionista

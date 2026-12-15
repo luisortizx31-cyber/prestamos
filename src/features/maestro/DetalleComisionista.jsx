@@ -96,7 +96,7 @@ export default function DetalleComisionista() {
   useEffect(()=>{const t=setInterval(()=>setHoy(diaFinanciero(new Date())),60000);return ()=>clearInterval(t)},[])
   const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
   const q=normalizar(busqueda)
-  const clientesFiltrados=clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>normalizar(v).includes(q)))
+  const clientesFiltrados=clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>q.split(/\s+/).every(palabra=>normalizar(v).includes(palabra))))
   const clientesIds=new Set(clientesFiltrados.map(c=>c.id))
   const activos=prestamos.filter(p=>esPrestamoActivo(p,cronogramas[p.id],hoy))
   const pendientes=prestamos.filter(p=>p.estadoSolicitud===ESTADO_SOLICITUD.PENDIENTE)

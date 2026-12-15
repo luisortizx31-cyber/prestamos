@@ -56,7 +56,7 @@ export default function TabMiCartera(){
   const rs=activos.map(p=>calcularResumenCuotas(p,cronogramas[p.id],hoy)),ok=rs.every(Boolean)
   return {c,activos:activos.length,saldo:ok?rs.reduce((s,r)=>s+r.saldo,0):null,vencidas:ok?rs.reduce((s,r)=>s+r.nVencidas,0):null}
  })
- const filtrados=filas.filter(({c})=>[c.nombre,c.dni,c.telefono].some(v=>normalizar(v).includes(normalizar(busqueda))))
+ const filtrados=filas.filter(({c})=>[c.nombre,c.dni,c.telefono].some(v=>normalizar(busqueda).split(/\s+/).every(palabra=>normalizar(v).includes(palabra))))
  const listo=!cargando&&!error&&filas.every(f=>f.saldo!==null)
  return <section className="space-y-4">
   <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-brand">Cartera del Maestro</p><h2 className="text-xl font-extrabold">Mis clientes</h2><p className="text-xs text-ink-soft">Registra clientes y préstamos directamente.</p></div><button type="button" onClick={()=>setModalNuevoCliente(true)} className="rounded-xl bg-brand px-4 py-3 text-sm font-bold text-white">+ Nuevo cliente</button></div>

@@ -80,7 +80,7 @@ function BuscadorGlobalClientes({ maestroId }) {
   const digitos = termino.replace(/\D/g, '')
   const numerico = /^[\d+\s().-]+$/.test(termino) && digitos.length >= 2
   const resultados = buscar && datos ? datos.filter(cl =>
-    normalizarBusqueda(cl.nombre).includes(termino) ||
+    termino.split(/\s+/).every(palabra=>normalizarBusqueda(cl.nombre).includes(palabra)) ||
     (numerico && [cl.dni, cl.telefono].some(v => String(v ?? '').replace(/\D/g, '').includes(digitos)))
   ).sort((a,b) => String(a.nombre ?? '').localeCompare(String(b.nombre ?? ''), 'es')) : []
 
