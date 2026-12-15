@@ -1,6 +1,6 @@
 import { AvatarBusqueda } from '../shared/AvatarBusqueda'
 import { VisorFoto } from '../shared/VisorFoto'
-import { CabeceraFinanciera, calcularResumenCuotas, diaFinanciero } from '../comisionista/DetalleCliente'
+import { calcularResumenCuotas, diaFinanciero } from '../comisionista/DetalleCliente'
 import { numeroVisible } from '../../services/numeracionPrestamos'
 import { FotoPerfilCliente } from '../shared/FotoPerfilCliente'
 import { subirFotoPerfilCliente } from '../../services/storageService'
@@ -186,7 +186,25 @@ export default function DetalleComisionista() {
           {vista==='prestamos'&&<>
             <div className="flex flex-wrap gap-2">{[['activos','Activos',activos.length],['pendientes','Por aprobar',pendientes.length],['historial','Historial',historial.length]].map(([id,label,n])=><button type="button" key={id} onClick={()=>setFiltroPrestamo(id)} className={'flex-1 rounded-lg border border-line py-2 text-xs font-bold '+((filtroPrestamo===id||(id==='historial'&&['cancelados','renovados','rechazados'].includes(filtroPrestamo)))?'bg-brand text-white':'bg-paper')}>{label} ({n})</button>)}</div>
             {['historial','cancelados','renovados','rechazados'].includes(filtroPrestamo)&&<div className="flex flex-wrap gap-2">{[['historial','Todos'],['cancelados','Cancelados'],['renovados','Renovados'],['rechazados','Rechazados']].map(([id,label])=><button type="button" key={id} onClick={()=>setFiltroPrestamo(id)} className={'rounded-lg border border-line px-3 py-2 text-xs font-bold '+(filtroPrestamo===id?'bg-brand-soft text-brand':'bg-surface')}>{label}</button>)}</div>}
-            <div className="cartera-comisionista-grid grid gap-3">{listaPrestamos.slice().sort((a,b)=>(calcularResumenCuotas(b,cronogramas[b.id],hoy)?.atraso||0)-(calcularResumenCuotas(a,cronogramas[a.id],hoy)?.atraso||0)).map(p=><article key={p.id} className="min-w-0 rounded-2xl border border-line bg-surface p-4 space-y-3"><Link to={'/clientes/'+p.clienteId} className="block break-words text-sm font-bold text-brand">{clientes.find(c=>c.id===p.clienteId)?.nombre||'Cliente'} ›</Link><Link to={'/prestamos/'+p.id+'/cuotas'} className="block"><CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={hoy} expandido={false}/></Link></article>)}</div>
+            <div className="space-y-3">{[...new Set(listaPrestamos.map(p=>p.clienteId))].sort((a,b)=>(clientes.find(c=>c.id===a)?.nombre||'').localeCompare(clientes.find(c=>c.id===b)?.nombre||'','es')).map(id=>{
+              const cliente=clientes.find(c=>c.id===id)
+              const grupo=listaPrestamos.filter(p=>p.clienteId===id).sort((a,b)=>(a.numeroCliente||0)-(b.numeroCliente||0))
+              return <section key={id} className="overflow-hidden rounded-xl border border-line bg-surface">
+                <div className="flex items-center gap-3 bg-brand-soft p-3">{cliente&&<AvatarBusqueda cliente={cliente} onVer={setFoto}/>}<Link to={'/clientes/'+id} className="min-w-0 flex-1"><p className="break-words font-bold text-brand">{cliente?.nombre||'Cliente'}</p><p className="text-xs text-ink-soft">{grupo.length} préstamo(s) en esta lista</p></Link><Link to={'/clientes/'+id+'?seccion=prestamos'} className="shrink-0 text-xs font-bold text-brand">Ver cartera ›</Link></div>
+                <div className="divide-y divide-line">{grupo.map(p=>{
+                  const r=calcularResumenCuotas(p,cronogramas[p.id],hoy)
+                  const estado=p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO?'Rechazado':p.estadoSolicitud===ESTADO_SOLICITUD.PENDIENTE?'Por aprobar':p.renovado?'Renovado':!esPrestamoActivo(p,cronogramas[p.id],hoy)?'Cancelado':!r?'Sin verificar':r.nVencidas?'Vencido':r.venceHoy?'Vence hoy':r.revision?'Por verificar':'Al día'
+                  const numero=Number.isSafeInteger(p.numeroCliente)&&p.numeroCliente>0?'N.º '+String(p.numeroCliente).padStart(3,'0'):'—'
+                  const vigente=esPrestamoActivo(p,cronogramas[p.id],hoy)
+                  return <div key={p.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 p-4">
+                    <div className="min-w-[110px] flex-1"><p className="text-xs text-ink-soft">Préstamo {numero}</p><p className="money text-lg font-bold">{dinero(Number(p.montoPrestado||0))}</p><p className="text-xs text-ink-soft">{TIPO_CUOTA_LABELS[p.tipoCuota]||'—'}</p></div>
+                    <div className="min-w-[110px] flex-1"><p className="text-xs text-ink-soft">Saldo pendiente</p><p className="money font-bold text-brand">{vigente&&r?dinero(r.saldo):estado==='Cancelado'?dinero(0):'—'}</p></div>
+                    <div className="min-w-[95px] flex-1"><p className={'text-xs font-bold '+(estado==='Vencido'||estado==='Rechazado'?'text-danger':'text-brand')}>{estado}</p><p className="text-xs text-ink-soft">{r?.nVencidas? r.nVencidas+' vencidas · '+r.atraso+' días':(r?.pagadas??p.cuotasPagadas??0)+'/'+(p.totalCuotas||0)+' pagadas'}</p></div>
+                    <Link to={'/prestamos/'+p.id+'/cuotas'} className="rounded-lg border border-brand/20 bg-brand-soft px-3 py-2 text-xs font-bold text-brand">Ver detalle ›</Link>
+                  </div>
+                })}</div>
+              </section>
+            })}</div>
             {!listaPrestamos.length&&<p className="text-sm text-ink-soft">No hay préstamos en esta categoría.</p>}
           </>}
           {vista==='cobranzas'&&<div className="rounded-xl bg-paper p-4 space-y-2"><p className="font-bold">Cobranzas de esta cartera</p><p className="text-xs text-ink-soft">Consulta vencimientos y prepara recordatorios desde el centro de cobranzas del Maestro.</p><Link to={'/?vista=vencimientos&comisionista='+encodeURIComponent(comisionistaId)} className="block rounded-lg bg-brand p-3 text-center text-sm font-bold text-white">Abrir centro de cobranzas ›</Link></div>}
