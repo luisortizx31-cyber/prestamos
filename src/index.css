@@ -117,3 +117,8 @@ html[data-vista="movil"] .contenido-adaptable { max-width: 672px; }
   html[data-vista="pc"] .money { font-family:inherit; font-variant-numeric:tabular-nums lining-nums; }
   html[data-vista="pc"] .text-xs { font-size:.82rem; line-height:1.45; }
 }
+
+/* Acceso fijo al inicio, separado de las acciones de registro. */
+.inicio-global { position:fixed; left:max(12px,env(safe-area-inset-left)); bottom:calc(12px + env(safe-area-inset-bottom)); z-index:35; display:flex; align-items:center; gap:6px; border:1px solid var(--color-line); border-radius:999px; background:var(--color-surface); color:var(--color-brand); padding:10px 14px; font-size:14px; font-weight:700; box-shadow:0 3px 15px #0002; cursor:pointer; }
+.inicio-global:hover { background:var(--color-brand-soft); }
+body:has(.inicio-global) { padding-bottom:72px; }

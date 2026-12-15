@@ -204,12 +204,12 @@ export default function DetalleCliente() {
         <div className="flex justify-end"><PreferenciasPantalla compacto/></div>
         <button type="button" onClick={() => {
           if(pantallaPrestamos){volverFicha();return}
-          if(esMaestro){navigate(-1);return}
-          const vista=location.state?.volverVista==='solicitudes'?'solicitudes':'clientes'
+          if(esMaestro){navigate('/?vista=clientes',{replace:true});window.scrollTo(0,0);return}
+          const vista='clientes'
           const params=new URLSearchParams({vista})
           if(typeof location.state?.volverBusqueda==='string' && location.state.volverBusqueda)params.set('q',location.state.volverBusqueda)
           navigate({pathname:'/',search:'?'+params.toString()},{replace:true})
-        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">{pantallaPrestamos?'← Volver a la ficha':'← Volver'}</button>
+        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">{pantallaPrestamos?'← Volver a la ficha':'← Volver a clientes'}</button>
         {!pantallaPrestamos && <>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">

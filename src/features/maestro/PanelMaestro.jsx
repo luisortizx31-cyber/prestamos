@@ -1,6 +1,6 @@
 import { PreferenciasPantalla, MenuPantalla } from '../shared/PreferenciasPantalla'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AvatarBusqueda } from '../shared/AvatarBusqueda'
 import { VisorFoto } from '../shared/VisorFoto'
 import { collection, collectionGroup, query, where, onSnapshot, getDocs } from 'firebase/firestore'
@@ -108,11 +108,15 @@ function BuscadorGlobalClientes({ maestroId }) {
 
 export default function PanelMaestro() {
   const { usuarioAuth } = useAuth()
-  const [tabActiva, setTab] = useState(() => {
+  const [params,setParams]=useSearchParams()
+  const [tabGuardada, setTab] = useState(() => {
     try { const id=localStorage.getItem('prestamos:tabMaestro'); return TABS.some(t=>t.id===id)?id:'inicio' } catch { return 'inicio' }
   })
+  const vistaUrl=params.get('vista')
+  const tabActiva=TABS.some(t=>t.id===vistaUrl)?vistaUrl:tabGuardada
   function setTabActiva(id) {
     setTab(id)
+    setParams(prev=>{const next=new URLSearchParams(prev);next.set('vista',id);return next},{replace:true})
     try { localStorage.setItem('prestamos:tabMaestro', id) } catch { /* storage unavailable */ }
   }
   const [pendientes, setPendientes] = useState({ solicitudes: 0, cobros: 0, recalendarizaciones: 0 })

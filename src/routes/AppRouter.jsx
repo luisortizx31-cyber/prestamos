@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { ProtectedRoute } from './ProtectedRoute'
 import { ROLES } from '../models/roles'
@@ -17,6 +17,7 @@ import CambiarPin from '../features/comisionista/CambiarPin'
 export function AppRouter() {
   return (
     <BrowserRouter>
+      <InicioGlobal />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
 
@@ -102,4 +103,14 @@ function RedireccionPorRol() {
       Tu cuenta no tiene un rol valido asignado. Contacta al administrador.
     </div>
   )
+}
+
+function InicioGlobal(){
+  const {role}=useAuth()
+  const location=useLocation()
+  const navigate=useNavigate()
+  if(![ROLES.MASTER,ROLES.COLLECTOR].includes(role)||location.pathname==='/login')return null
+  return <button type="button" title="Ir al inicio" aria-label="Ir al panel principal" className="inicio-global" onClick={()=>{navigate({pathname:'/',search:'?vista=inicio'},{replace:true});window.scrollTo(0,0)}}>
+    <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Inicio</span>
+  </button>
 }
