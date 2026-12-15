@@ -4,10 +4,12 @@ import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '../../../config/firebase'
 import { EtiquetaEstadoCliente } from '../../shared/EtiquetaEstadoCliente'
 import { BotonExportarExcel } from '../../shared/BotonExportarExcel'
-import { ESTADO_CLIENTE_LABELS, ESTADO_CLIENTE_STYLES } from '../../../models/prestamo'
+import { ESTADO_CLIENTE_LABELS } from '../../../models/prestamo'
 import { useAuth } from '../../../context/AuthContext'
 import { reasignarCliente } from '../../../services/clientesService'
 import { construirLinkWhatsapp } from '../../../utils/whatsapp'
+import { AvatarBusqueda } from '../../shared/AvatarBusqueda'
+import { VisorFoto } from '../../shared/VisorFoto'
 import { WhatsappIcon } from '../../shared/WhatsappIcon'
 
 function obtenerIniciales(nombre) {
@@ -27,6 +29,10 @@ export default function TabCobranza() {
   const [errorCarga, setErrorCarga] = useState(null)
   const [busqueda, setBusqueda] = useState('')
   const [expandidos, setExpandidos] = useState(new Set())
+  const [limites,setLimites]=useState({})
+  const [foto,setFoto]=useState(null)
+  const [modoMover,setModoMover]=useState(false)
+  const [filtroCartera,setFiltroCartera]=useState('')
 
   // Reasignar clientes a mano: seleccion con checkbox + destino
   // (otro comisionista o el propio Maestro).
@@ -65,20 +71,16 @@ export default function TabCobranza() {
   // Filtro en vivo por nombre o DNI (instantaneo, sobre los datos ya
   // cargados — no se vuelve a consultar Firestore en cada letra).
   const clientesFiltrados = useMemo(() => {
-    const termino = busqueda.trim().toLowerCase()
-    if (!termino) return clientes
-    return clientes.filter(
-      (c) =>
-        c.nombre?.toLowerCase().includes(termino) ||
-        c.dni?.includes(termino)
-    )
-  }, [clientes, busqueda])
+    const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+    const termino=normalizar(busqueda)
+    return clientes.filter(c=>(!filtroCartera||c.comisionistaId===filtroCartera)&&(!termino||[c.nombre,c.dni,c.telefono].some(v=>normalizar(v).includes(termino))))
+  }, [clientes,busqueda,filtroCartera])
 
   // Agrupar por comisionista
   const grupos = useMemo(() => {
     const mapa = {}
     comisionistas.forEach((c) => {
-      mapa[c.id] = { nombre: c.nombre, clientes: [] }
+      mapa[c.id] = { nombre: c.nombre, fotoUrl:c.fotoUrl, clientes: [] }
     })
     clientesFiltrados.forEach((cl) => {
       if (!mapa[cl.comisionistaId]) {
@@ -91,10 +93,8 @@ export default function TabCobranza() {
     })
     // Si hay busqueda activa, solo mostramos comisionistas con
     // resultados (para no mostrar grupos vacios mientras se busca).
-    return Object.entries(mapa).filter(
-      ([, grupo]) => !busqueda.trim() || grupo.clientes.length > 0
-    )
-  }, [comisionistas, clientesFiltrados, busqueda, usuarioAuth])
+    return Object.entries(mapa).filter(([id,g])=>(!filtroCartera||id===filtroCartera)&&(!busqueda.trim()||g.clientes.length>0)).sort((a,b)=>a[1].nombre?.localeCompare(b[1].nombre||'','es')||0).map(([id,g])=>[id,{...g,clientes:g.clientes.sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||''),'es'))}])
+  }, [comisionistas, clientesFiltrados, busqueda, usuarioAuth,filtroCartera])
 
   function toggleExpandido(comisionistaId) {
     setExpandidos((prev) => {
@@ -152,27 +152,14 @@ export default function TabCobranza() {
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between rounded-2xl bg-brand p-4 text-white">
-        <div>
-          <p className="text-xs uppercase tracking-wide text-white/70">Cartera total</p>
-          <p className="text-2xl font-bold">
-            {clientes.length} cliente{clientes.length !== 1 ? 's' : ''}
-          </p>
-          <p className="text-xs text-white/70">
-            {comisionistas.length} comisionista{comisionistas.length !== 1 ? 's' : ''}
-          </p>
-        </div>
-        <span className="text-3xl">🗂️</span>
+      <div className="mb-4"><p className="text-xs font-bold uppercase tracking-wide text-brand">Gestión de cartera</p><h2 className="text-xl font-extrabold">Todos los clientes</h2><p className="text-xs text-ink-soft">Consulta las carteras y entra a la ficha de cada cliente.</p></div>
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {[['Clientes registrados',clientes.length],['Comisionistas',comisionistas.length],['Clientes de mi cartera',clientes.filter(c=>c.comisionistaId===usuarioAuth?.uid).length]].map(([label,n])=><div key={label} className="rounded-xl border border-line bg-surface p-3"><p className="text-xs text-ink-soft">{label}</p><p className="money mt-1 text-xl font-extrabold text-brand">{n}</p></div>)}
       </div>
-
-      <div className="flex items-center justify-between gap-2 mb-5">
-        <input
-          type="text"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar por nombre o DNI..."
-          className="flex-1 rounded-xl border border-line bg-surface px-4 py-3 text-ink outline-none focus-visible:border-brand"
-        />
+      <div className="mb-4 space-y-2 rounded-xl border border-line bg-surface p-3">
+        <label className="block text-sm font-bold">Buscar cliente<input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimites({})}} placeholder="Nombre, DNI o celular" className="mt-1 w-full rounded-lg border border-line bg-paper p-3 text-sm"/></label>
+        <label className="block text-xs font-bold text-ink-soft">Cartera<select value={filtroCartera} onChange={e=>{setFiltroCartera(e.target.value);setLimites({})}} className="mt-1 w-full rounded-lg border border-line bg-paper p-2.5 text-sm"><option value="">Todas las carteras</option><option value={usuarioAuth?.uid||''}>Mi cartera (Maestro)</option>{comisionistas.map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+        <div className="flex flex-wrap items-center gap-2"><p className="flex-1 text-xs text-ink-soft">{clientesFiltrados.length} clientes encontrados</p><button type="button" onClick={()=>{setModoMover(v=>!v);setSeleccionados(new Set());setDestino('')}} disabled={moviendo} className="rounded-lg border border-line px-3 py-2 text-xs font-bold text-brand">{modoMover?'Salir de reasignación':'Reasignar clientes'}</button>
         <BotonExportarExcel
           nombreArchivo="clientes_cobranza"
           nombreHoja="Clientes"
@@ -186,10 +173,11 @@ export default function TabCobranza() {
           filas={clientesFiltrados.map((c) => ({
             ...c,
             comisionistaNombre:
-              comisionistas.find((com) => com.id === c.comisionistaId)?.nombre || 'Comisionista',
+              c.comisionistaId===usuarioAuth?.uid?'Mi cartera (Maestro)':comisionistas.find((com) => com.id === c.comisionistaId)?.nombre || 'Comisionista',
             estadoTexto: ESTADO_CLIENTE_LABELS[c.estado] || c.estado || '',
           }))}
         />
+        </div>
       </div>
 
       {/* Barra de reasignacion: aparece con al menos un cliente elegido */}
@@ -244,94 +232,31 @@ export default function TabCobranza() {
       )}
 
       <div className="space-y-3">
-        {grupos.map(([comisionistaId, grupo]) => {
-          // Con busqueda activa, los acordeones que coinciden se abren
-          // solos para no obligar a hacer click extra.
-          const abierto = busqueda.trim() ? true : expandidos.has(comisionistaId)
-
-          return (
-            <div
-              key={comisionistaId}
-              className="rounded-2xl border border-brand/30 bg-surface overflow-hidden shadow-sm"
-            >
-              {/* Cabecera del comisionista: fondo solido + avatar, para
-                  que se distinga de un vistazo de los clientes que
-                  cuelgan debajo (texto plano sobre fondo blanco). */}
-              <button
-                onClick={() => toggleExpandido(comisionistaId)}
-                className="w-full flex items-center gap-3 bg-brand px-4 py-3.5 text-white active:bg-brand-dark transition-colors"
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm font-semibold uppercase">
-                  {obtenerIniciales(grupo.nombre)}
-                </span>
-                <div className="flex-1 text-left min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-widest text-white/70">
-                    Comisionista
-                  </p>
-                  <p className="font-semibold truncate">{grupo.nombre}</p>
-                </div>
-                <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-xs font-medium">
-                  {grupo.clientes.length} cliente{grupo.clientes.length !== 1 ? 's' : ''}
-                </span>
-                <span className={`shrink-0 transition-transform ${abierto ? 'rotate-180' : ''}`}>
-                  ⌄
-                </span>
+        {grupos.map(([id,g])=>{
+          const abierto=!!busqueda.trim()||!!filtroCartera||expandidos.has(id)
+          const limite=limites[id]||5
+          return <section key={id} className="overflow-hidden rounded-xl border border-line bg-surface">
+            <div className="flex items-center gap-3 bg-brand-soft p-3">
+              <AvatarBusqueda cliente={g} onVer={setFoto}/>
+              <button type="button" aria-expanded={abierto} onClick={()=>toggleExpandido(id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                <span className="min-w-0 flex-1"><span className="block text-xs text-ink-soft">{id===usuarioAuth?.uid?'Cartera propia':'Comisionista'}</span><span className="block break-words font-bold text-brand">{g.nombre||'Sin nombre'}</span></span>
+                <span className="shrink-0 text-xs font-bold text-brand">{g.clientes.length} clientes</span><span className="rounded-lg border border-brand/20 bg-surface px-2 py-1 text-xs font-bold text-brand">{abierto?'⌃':'Ver ⌄'}</span>
               </button>
-
-              {abierto && (
-                <ul className="divide-y divide-line border-t border-line bg-paper">
-                  {grupo.clientes.length === 0 && (
-                    <li className="px-4 py-3 text-sm text-ink-soft">Sin clientes.</li>
-                  )}
-                  {grupo.clientes.map((cl) => (
-                    <li key={cl.id}>
-                      {/* Checkbox fuera del Link a proposito: un <a> no
-                          debe contener otro control interactivo que
-                          intercepte el click sin pelear con la
-                          navegacion (mismo patron que en otras tabs). */}
-                      <div
-                        className={`flex items-center gap-2 border-l-4 py-2.5 pl-4 pr-4 ${
-                          ESTADO_CLIENTE_STYLES[cl.estado]?.border || 'border-l-transparent'
-                        } ${ESTADO_CLIENTE_STYLES[cl.estado]?.bg || ''}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={seleccionados.has(cl.id)}
-                          onChange={() => toggleSeleccionado(cl.id)}
-                          aria-label={`Seleccionar a ${cl.nombre}`}
-                          className="h-4 w-4 shrink-0 accent-brand"
-                        />
-                        <Link
-                          to={`/clientes/${cl.id}`}
-                          className="flex flex-1 min-w-0 items-center gap-3 py-0.5 pl-2 active:opacity-70 transition-opacity"
-                        >
-                          <span className="shrink-0 text-ink-soft/60">👤</span>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium text-ink truncate">{cl.nombre}</p>
-                            <p className="text-xs text-ink-soft">DNI {cl.dni}</p>
-                          </div>
-                          <EtiquetaEstadoCliente estado={cl.estado} />
-                        </Link>
-                        {construirLinkWhatsapp(cl.telefono) && (
-                          <a
-                            href={construirLinkWhatsapp(cl.telefono)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={`Escribir a ${cl.nombre} por WhatsApp`}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-success/30 bg-success-soft text-success active:scale-95 transition-transform"
-                          >
-                            <WhatsappIcon className="h-4 w-4" />
-                          </a>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
-          )
+            {abierto&&<div className="divide-y divide-line">
+              {!g.clientes.length&&<p className="p-3 text-sm text-ink-soft">Sin clientes registrados.</p>}
+              {g.clientes.slice(0,limite).map(cl=><article key={cl.id} className="flex flex-wrap items-center gap-3 p-3">
+                {modoMover&&<input type="checkbox" checked={seleccionados.has(cl.id)} onChange={()=>toggleSeleccionado(cl.id)} aria-label={'Seleccionar a '+cl.nombre} className="h-5 w-5 shrink-0 accent-brand"/>}
+                <AvatarBusqueda cliente={cl} onVer={setFoto}/>
+                <Link to={'/clientes/'+cl.id} className="min-w-[130px] flex-1"><p className="break-words text-sm font-bold text-ink">{cl.nombre||'Sin nombre'}</p><EtiquetaEstadoCliente estado={cl.estado}/></Link>
+                <div className="flex flex-wrap gap-2"><Link to={'/clientes/'+cl.id+'?seccion=prestamos'} className="rounded-lg border border-brand/20 bg-brand-soft px-3 py-2 text-xs font-bold text-brand">Préstamos ›</Link><Link to={'/clientes/'+cl.id} className="rounded-lg bg-brand px-3 py-2 text-xs font-bold text-white">Ver ficha ›</Link>{construirLinkWhatsapp(cl.telefono)&&<a href={construirLinkWhatsapp(cl.telefono)} target="_blank" rel="noopener noreferrer" aria-label={'WhatsApp de '+cl.nombre} className="rounded-lg border border-success/20 bg-success-soft p-2 text-success"><WhatsappIcon className="h-4 w-4"/></a>}</div>
+              </article>)}
+              {g.clientes.length>5&&<div className="flex flex-wrap items-center gap-2 p-3"><p className="flex-1 text-xs text-ink-soft">Mostrando {Math.min(limite,g.clientes.length)} de {g.clientes.length}</p>{limite<g.clientes.length&&<button type="button" onClick={()=>setLimites(prev=>({...prev,[id]:limite+5}))} className="rounded-lg border border-line px-3 py-2 text-xs font-bold text-brand">Ver 5 más</button>}{limite>5&&<button type="button" onClick={()=>setLimites(prev=>({...prev,[id]:5}))} className="text-xs font-bold text-brand">Mostrar menos</button>}</div>}
+            </div>}
+          </section>
         })}
       </div>
+      {foto&&<VisorFoto url={foto.url} titulo={foto.titulo} onCerrar={()=>setFoto(null)}/>}
     </div>
   )
 }
