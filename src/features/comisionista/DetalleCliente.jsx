@@ -300,7 +300,7 @@ export default function DetalleCliente() {
             </button>
             <button
               type="button"
-              onClick={() => setVistaPrestamos('renovados')}}
+              onClick={() => {setPrestamoExpandido(null);setVistaPrestamos('renovados')}}
               className={`rounded-lg py-2 text-sm font-medium transition-colors ${
                 vistaPrestamos === 'renovados' ? 'bg-brand text-white' : 'text-ink-soft'
               }`}
@@ -309,7 +309,7 @@ export default function DetalleCliente() {
             </button>
             <button
               type="button"
-              onClick={() => setVistaPrestamos('cancelados')}}
+              onClick={() => {setPrestamoExpandido(null);setVistaPrestamos('cancelados')}}
               className={`rounded-lg py-2 text-sm font-medium transition-colors ${
                 vistaPrestamos === 'cancelados' ? 'bg-brand text-white' : 'text-ink-soft'
               }`}
@@ -318,7 +318,7 @@ export default function DetalleCliente() {
             </button>
             <button
               type="button"
-              onClick={() => setVistaPrestamos('rechazados')}}
+              onClick={() => {setPrestamoExpandido(null);setVistaPrestamos('rechazados')}}
               className={`rounded-lg py-2 text-sm font-medium transition-colors ${
                 vistaPrestamos === 'rechazados' ? 'bg-brand text-white' : 'text-ink-soft'
               }`}
