@@ -42,6 +42,9 @@ export default function DetalleCliente() {
   const navigate = useNavigate()
   const location = useLocation()
   const { esMaestro } = useRole()
+  const pantallaPrestamos = new URLSearchParams(location.search).get('seccion') === 'prestamos'
+  function abrirPrestamos(){const params=new URLSearchParams(location.search);params.set('seccion','prestamos');navigate({pathname:location.pathname,search:'?'+params.toString()},{state:location.state});window.scrollTo(0,0)}
+  function volverFicha(){const params=new URLSearchParams(location.search);params.delete('seccion');navigate({pathname:location.pathname,search:params.toString()?'?'+params.toString():''},{replace:true,state:location.state});window.scrollTo(0,0)}
   const { usuarioAuth } = useAuth()
   const [cliente, setCliente] = useState(null)
   const [prestamos, setPrestamos] = useState([])
@@ -194,12 +197,14 @@ export default function DetalleCliente() {
     <div className="min-h-screen bg-paper pb-16">
       <div className="mx-auto max-w-2xl p-4 space-y-4">
         <button type="button" onClick={() => {
+          if(pantallaPrestamos){volverFicha();return}
           if(esMaestro){navigate(-1);return}
           const vista=location.state?.volverVista==='solicitudes'?'solicitudes':'clientes'
           const params=new URLSearchParams({vista})
           if(typeof location.state?.volverBusqueda==='string' && location.state.volverBusqueda)params.set('q',location.state.volverBusqueda)
           navigate({pathname:'/',search:'?'+params.toString()},{replace:true})
-        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">← Volver</button>
+        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">{pantallaPrestamos?'← Volver a la ficha':'← Volver'}</button>
+        {!pantallaPrestamos && <>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Cliente</p>
@@ -213,10 +218,10 @@ export default function DetalleCliente() {
             <h1 className="mt-2 break-words text-xl font-extrabold text-ink">{cliente.nombre}</h1>
             {esMaestro && <ComisionistaAsignado key={cliente.comisionistaId || 'sin-asignar'} comisionistaId={cliente.comisionistaId} maestroId={usuarioAuth?.uid} />}
             <div className="mt-2"><EtiquetaEstadoCliente estado={cliente.estado} /></div>
-            <AlertaVencimientos prestamos={prestamos} esMaestro={esMaestro} uid={usuarioAuth?.uid} />
+
           </div>
         </section>
-
+        <AccesoPrestamos prestamos={prestamosActivos.filter(solicitudEstaAprobada)} total={prestamos.length} cronogramas={cronogramas} hoy={diaActual} onAbrir={abrirPrestamos}/>
         <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
           <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Contacto</h2>
           {cliente.telefono ? <>
@@ -236,13 +241,19 @@ export default function DetalleCliente() {
           <div className="divide-y divide-line text-sm">
             <Dato label="DNI" valor={cliente.dni || '—'} />
             {cliente.direccion && <Dato label="Dirección" valor={cliente.direccion} />}
-            <Dato label="Total prestado" valor={<span className="money font-bold text-brand">S/ {totalPrestado.toFixed(2)}</span>} />
+
           </div>
         </section>
 
         <DocumentosCliente key={clienteId} cliente={cliente} editable={esPropietario || esMaestro} onGuardado={urls => setCliente(prev => ({...prev,...urls}))} />
 
-        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-4">
+        </>}
+        {pantallaPrestamos && <>
+          <header className="rounded-2xl border border-line bg-surface p-4 shadow-sm flex items-center gap-3">
+            <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft font-bold text-brand">{(cliente.nombre||'?').trim().charAt(0).toUpperCase()}{cliente.fotoUrl&&<img src={cliente.fotoUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={e=>{e.currentTarget.style.display='none'}}/>}</div>
+            <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-widest text-brand">Cartera del cliente</p><h1 className="text-xl font-extrabold text-ink">Préstamos</h1><p className="break-words text-sm text-ink-soft">{cliente.nombre}</p></div>
+          </header>
+        <section className="space-y-4">
         <ResumenFinanciero prestamos={prestamosActivos.filter(solicitudEstaAprobada)} cronogramas={cronogramas} hoy={diaActual}/>
         {/* Cabecera de préstamos */}
         <div className="flex items-center justify-between">
@@ -280,7 +291,7 @@ export default function DetalleCliente() {
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface p-1">
             <button
               type="button"
-              onClick={() => setVistaPrestamos('activos')}
+              onClick={() => {setPrestamoExpandido(null);setVistaPrestamos('activos')}}
               className={`rounded-lg py-2 text-sm font-medium transition-colors ${
                 vistaPrestamos === 'activos' ? 'bg-brand text-white' : 'text-ink-soft'
               }`}
@@ -289,7 +300,7 @@ export default function DetalleCliente() {
             </button>
             <button
               type="button"
-              onClick={() => setVistaPrestamos('renovados')}
+              onClick={() => setVistaPrestamos('renovados')}}
               className={`rounded-lg py-2 text-sm font-medium transition-colors ${
                 vistaPrestamos === 'renovados' ? 'bg-brand text-white' : 'text-ink-soft'
               }`}
@@ -298,7 +309,7 @@ export default function DetalleCliente() {
             </button>
             <button
               type="button"
-              onClick={() => setVistaPrestamos('cancelados')}
+              onClick={() => setVistaPrestamos('cancelados')}}
               className={`rounded-lg py-2 text-sm font-medium transition-colors ${
                 vistaPrestamos === 'cancelados' ? 'bg-brand text-white' : 'text-ink-soft'
               }`}
@@ -307,7 +318,7 @@ export default function DetalleCliente() {
             </button>
             <button
               type="button"
-              onClick={() => setVistaPrestamos('rechazados')}
+              onClick={() => setVistaPrestamos('rechazados')}}
               className={`rounded-lg py-2 text-sm font-medium transition-colors ${
                 vistaPrestamos === 'rechazados' ? 'bg-brand text-white' : 'text-ink-soft'
               }`}
@@ -402,6 +413,7 @@ export default function DetalleCliente() {
           })}
         </ul>
         </section>
+        </>}
       </div>
 
       {cuotaActiva && (
@@ -946,4 +958,22 @@ function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
     {p.prestamoOrigenId&&<p className="text-xs text-ink-soft">Renovación de {numeroVisible(prestamos.find(x=>x.id===p.prestamoOrigenId))}</p>}
     <div className="rounded-xl bg-brand-soft py-2.5 text-center text-sm font-bold text-brand">{expandido?'Ocultar cronograma ⌃':'Ver cronograma ⌄'}</div>
   </div>
+}
+
+function AccesoPrestamos({prestamos,total,cronogramas,hoy,onAbrir}){
+  const datos=prestamos.map(p=>calcularResumenCuotas(p,cronogramas[p.id],hoy))
+  const listo=datos.every(Boolean)
+  const suma=k=>datos.reduce((n,r)=>n+(r?.[k]||0),0)
+  return <section className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
+    <div className="bg-brand p-4 text-white">
+      <p className="text-xs font-bold uppercase tracking-widest text-white/80">Saldo pendiente de cobro</p>
+      <p className="money mt-1 text-2xl font-extrabold">{listo?moneda(suma('saldo')):'—'}</p>
+      <div className="mt-3 grid grid-cols-2 gap-3 border-t border-white/20 pt-3">
+        <div><p className="text-xs text-white/80">Préstamos activos</p><p className="text-lg font-bold">{prestamos.length}</p></div>
+        <div><p className="text-xs text-white/80">Cuotas vencidas</p><p className="text-lg font-bold">{listo?suma('nVencidas'):'—'}</p></div>
+      </div>
+      {listo&&suma('revision')>0&&<p className="mt-2 text-xs text-white/90">Por verificar: {moneda(suma('revision'))}</p>}
+    </div>
+    <button type="button" onClick={onAbrir} className="flex w-full items-center justify-between gap-3 p-4 text-left text-brand"><span><span className="block text-sm font-extrabold">Ver préstamos</span><span className="block text-xs text-ink-soft">{total} registrados · Cronogramas y pagos</span></span><span aria-hidden="true" className="text-xl">›</span></button>
+  </section>
 }
