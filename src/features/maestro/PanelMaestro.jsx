@@ -1,3 +1,4 @@
+import { PreferenciasPantalla, MenuPantalla } from '../shared/PreferenciasPantalla'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AvatarBusqueda } from '../shared/AvatarBusqueda'
@@ -192,10 +193,12 @@ export default function PanelMaestro() {
   const Componente = tab.Componente
 
   return (
-    <div className="min-h-screen bg-paper pb-10">
+    <div className="panel-adaptable min-h-screen bg-paper pb-10">
+      <MenuPantalla items={TABS} activo={tabActiva} onSelect={setTabActiva}/>
       <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3">
         <h1 className="text-base font-extrabold text-ink">{tab.label}</h1>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <PreferenciasPantalla compacto/>
           {tab.id !== 'inicio' && <button onClick={()=>setTabActiva('inicio')} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft active:scale-95">🏠 <span className="text-xs font-medium">Volver</span></button>}
           <button onClick={()=>logout()} className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink-soft">Cerrar sesión</button>
         </div>
@@ -273,7 +276,7 @@ export default function PanelMaestro() {
         </div>
       )}
 
-      <main className="mx-auto max-w-2xl p-4">
+      <main className="contenido-adaptable mx-auto max-w-2xl p-4">
         {tab.id === 'inicio' ? <>
           <div className="relative mb-8 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] p-6 text-white shadow-lg">
             <div className="pointer-events-none absolute -right-12 -top-14 h-40 w-40 rounded-full bg-white/10" />
@@ -290,7 +293,7 @@ export default function PanelMaestro() {
             <p className="money mt-1 text-2xl font-extrabold text-ink">{totalPendientes}</p>
             <p className="mt-1 text-xs text-ink-soft">{pendientes.solicitudes} solicitudes · {pendientes.cobros} cobros · {pendientes.recalendarizaciones} recalendarizaciones</p>
           </div>
-          <div className="mb-6 grid grid-cols-2 gap-3">
+          <div className="atajos-adaptables mb-6 grid grid-cols-2 gap-3">
             {TABS.filter(t=>t.id!=='inicio'&&t.id!=='vencimientos').map(t=><button key={t.id} onClick={()=>setTabActiva(t.id)} className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">{t.icon}</span><span className="text-sm font-bold text-ink">{t.label}</span></button>)}
             <Link to="/conciliacion" className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">💰</span><span className="text-sm font-bold text-ink">Conciliación de caja</span></Link>
           </div>

@@ -1,3 +1,4 @@
+import { PreferenciasPantalla } from '../shared/PreferenciasPantalla'
 import { numeroVisible, numeracionPrestamos } from '../../services/numeracionPrestamos'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
@@ -199,7 +200,8 @@ export default function DetalleCliente() {
 
   return (
     <div className="min-h-screen bg-paper pb-16">
-      <div className="mx-auto max-w-2xl p-4 space-y-4">
+      <div className="contenido-adaptable mx-auto max-w-2xl p-4 space-y-4">
+        <div className="flex justify-end"><PreferenciasPantalla compacto/></div>
         <button type="button" onClick={() => {
           if(pantallaPrestamos){volverFicha();return}
           if(esMaestro){navigate(-1);return}
@@ -303,7 +305,7 @@ export default function DetalleCliente() {
         {vistaActual==='pendientes'&&<p className="rounded-xl bg-gold-soft p-3 text-xs text-gold">Estas solicitudes todavía no están aprobadas y no se incluyen en el saldo activo.</p>}
         {vistaActual==='activos'&&<div className="flex justify-between"><h3 className="text-sm font-bold">Préstamos vigentes</h3><span className="text-xs text-ink-soft">Vencidos primero</span></div>}
         {prestamosVisibles.length===0&&<p className="rounded-xl border border-dashed border-line p-4 text-center text-sm text-ink-soft">{vistaActual==='historial'?'No hay préstamos que coincidan.':vistaActual==='pendientes'?'No hay solicitudes por aprobar.':'No hay préstamos activos.'}</p>}
-        <ul className="space-y-3">
+        <ul className="prestamos-adaptables space-y-3">
           {prestamosVisibles.map((p, index) => {
             const pagadas = p.cuotasPagadas || 0
             const total = p.totalCuotas || 0

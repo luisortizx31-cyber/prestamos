@@ -1,3 +1,4 @@
+import { PreferenciasPantalla } from '../../shared/PreferenciasPantalla'
 import { numeracionPrestamos } from '../../../services/numeracionPrestamos'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -68,6 +69,7 @@ export default function TabAjustes() {
         </p>
       </div>
 
+      <PreferenciasPantalla/>
       <section className="rounded-2xl border border-line bg-surface p-4 space-y-3"><h3 className="font-bold">Numeración de préstamos</h3><p className="text-xs text-ink-soft">Asigna números permanentes a los préstamos antiguos, sin modificar cuotas ni pagos. Se procesa un máximo de 100 por operación.</p><button type="button" disabled={numerando} onClick={numerar} className="w-full rounded-lg bg-brand py-3 text-sm font-bold text-white disabled:opacity-50">{numerando?'Numerando…':'Numerar préstamos / continuar'}</button>{resultadoNumeracion&&<p role="status" className="text-sm text-ink-soft">{resultadoNumeracion}</p>}</section>
       {/* Mi cuenta */}
       <div className="flex items-center justify-between rounded-2xl border border-line bg-surface p-5">

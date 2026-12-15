@@ -1,3 +1,4 @@
+import { PreferenciasPantalla, MenuPantalla } from '../shared/PreferenciasPantalla'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
@@ -20,7 +21,7 @@ import {
 export default function DashboardComisionista() {
   const { usuarioAuth, perfil } = useAuth()
   const [params,setParams]=useSearchParams()
-  const pantalla=['clientes','solicitudes','vencimientos','nuevo-prestamo'].includes(params.get('vista'))?params.get('vista'):'inicio'
+  const pantalla=['clientes','solicitudes','vencimientos','nuevo-prestamo','ajustes'].includes(params.get('vista'))?params.get('vista'):'inicio'
   const busqueda=params.get('q')||''
   function setPantalla(v){setParams(prev=>{const next=new URLSearchParams(prev);if(v==='inicio')next.delete('vista');else next.set('vista',v);return next},{replace:true})}
   function setBusqueda(v){setParams(prev=>{const next=new URLSearchParams(prev);if(v)next.set('q',v);else next.delete('q');return next},{replace:true})}
@@ -88,7 +89,8 @@ export default function DashboardComisionista() {
   }, [usuarioAuth])
 
   return (
-    <div className="min-h-screen bg-paper pb-10">
+    <div className="panel-adaptable min-h-screen bg-paper pb-10">
+      <MenuPantalla activo={pantalla} onSelect={id=>abrirPantalla(id,true)} items={[{id:"inicio",label:"Inicio",icon:"⌂"},{id:"clientes",label:"Mis clientes",icon:"👥"},{id:"nuevo-prestamo",label:"Nuevo préstamo",icon:"💵"},{id:"solicitudes",label:"Solicitudes",icon:"📝"},{id:"vencimientos",label:"Cobranzas",icon:"📅"},{id:"ajustes",label:"Configuración",icon:"⚙"}]}/>
       {pantalla==='clientes'?<header className="flex items-center border-b border-line bg-surface px-4 py-3"><button type="button" aria-label="Volver al inicio" onClick={()=>{abrirPantalla('inicio',true)}} className="rounded-lg border border-line px-3 py-2 text-lg text-ink-soft">←</button></header>:<>      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-4">
         <div>
           <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">
@@ -96,7 +98,8 @@ export default function DashboardComisionista() {
           </p>
           <h1 className="text-lg font-semibold text-ink">{perfil?.nombre}</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <PreferenciasPantalla compacto/>
           <Link
             to="/cambiar-pin"
             className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft"
@@ -113,8 +116,9 @@ export default function DashboardComisionista() {
       </header></>}
 
 
-      <main className="mx-auto max-w-2xl px-4 py-6">
+      <main className="contenido-adaptable mx-auto max-w-2xl px-4 py-6">
         {pantalla !== 'inicio' && pantalla !== 'clientes' && <button type="button" onClick={()=>setPantalla('inicio')} className="mb-4 rounded-lg border border-line px-3 py-2 text-sm text-ink-soft">🏠 Volver al inicio</button>}
+        {pantalla==='ajustes'&&<PreferenciasPantalla/>}
         {pantalla==='inicio' && <>
           <div className="relative mb-4 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] p-6 text-white shadow-lg">
             <p className="text-xs font-bold uppercase tracking-widest text-white/70">Usuario comisionista</p>
@@ -129,7 +133,7 @@ export default function DashboardComisionista() {
           
           <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera resumen onAbrir={()=>setPantalla('vencimientos')}/>
           {!cargando&&<div className="mb-4 rounded-2xl border border-line bg-surface p-4"><p className="text-xs text-ink-soft">Monto total prestado</p><p className="money text-xl font-extrabold text-brand">S/ {totalPrestado.toFixed(2)}</p></div>}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="atajos-adaptables grid grid-cols-2 gap-3">
             {[
               ['👥','Mis clientes',()=>{abrirPantalla('clientes',true)}],
               ['➕','Nuevo cliente',()=>setModalNuevoCliente(true)],
@@ -137,7 +141,7 @@ export default function DashboardComisionista() {
               ['📝','Solicitudes ('+clientesConPendiente.size+')',()=>{abrirPantalla('solicitudes',true)}],
             ].map(([icon,label,accion])=><button key={label} type="button" onClick={accion} className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm"><span className="text-2xl">{icon}</span><span className="text-sm font-bold">{label}</span></button>)}
             <Link to="/checklist-dia" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">📋</span><span className="text-sm font-bold">Cobros del día</span></Link>
-            <Link to="/cambiar-pin" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">⚙️</span><span className="text-sm font-bold">Cambiar PIN</span></Link>
+            <button type="button" onClick={()=>setPantalla("ajustes")} className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">⚙️</span><span className="text-sm font-bold">Configuración de pantalla</span></button>
           </div>
         </>}
         {pantalla==='vencimientos' && <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera />}
@@ -176,7 +180,7 @@ export default function DashboardComisionista() {
             }
             return lista.length?<div className="space-y-4">{q&&<p className="text-xs text-ink-soft">{lista.length} resultado(s)</p>}{[...grupos].map(([letra,items])=><section key={letra} aria-label={'Clientes '+letra}>
               <div className="mb-2 flex items-center gap-2"><span className="text-xs font-extrabold text-brand">{letra}</span><div className="h-px flex-1 bg-line"/><span className="text-[10px] text-ink-soft">{items.length}</span></div>
-              <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">{items.map(c=>{
+              <ul className="clientes-adaptables divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">{items.map(c=>{
                 const whatsapp=construirLinkWhatsapp(String(c.telefono??''))
                 const iniciales=(c.nombre||'?').trim().split(/\s+/).filter(Boolean).slice(0,2).map(n=>n.charAt(0).toUpperCase()).join('')||'?'
                 return <li key={c.id} className="flex items-center gap-2 px-3 py-2.5">
