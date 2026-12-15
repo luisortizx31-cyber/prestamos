@@ -58,7 +58,9 @@ export default function DetalleCliente() {
   const [confirmacionPendiente, setConfirmacionPendiente] = useState(null) // { accion, cuota, prestamoId }
   // Separa los prestamos ya cancelados (pagados por completo) de los
   // demas, para que no se mezclen en la misma lista.
-  const [vistaPrestamos, setVistaPrestamos] = useState('activos') // 'activos' | 'renovados' | 'cancelados' | 'rechazados'
+  const [vistaPrestamos, setVistaPrestamos] = useState('activos')
+  const [filtroHistorial,setFiltroHistorial]=useState('todos')
+  const [buscarHistorial,setBuscarHistorial]=useState('') // 'activos' | 'renovados' | 'cancelados' | 'rechazados'
   // Formularios de prestamo (nuevo/editar/renovar) y de editar cliente:
   // se abren como modal encima de esta misma pantalla, y al guardar se
   // vuelve a cargar() para reflejar el cambio sin navegar a ningun lado.
@@ -178,20 +180,22 @@ export default function DetalleCliente() {
     )
   }
   const esRechazado = (p) => p.estadoSolicitud === ESTADO_SOLICITUD.RECHAZADO
-  const prestamosCancelados = prestamosOrdenados.filter(esCancelado)
   const prestamosRechazados = prestamosOrdenados.filter(esRechazado)
-  const prestamosRenovados = prestamosOrdenados.filter((p) => p.renovado)
-  const prestamosActivos = prestamosOrdenados.filter(
-    (p) => !esCancelado(p) && !esRechazado(p) && !p.renovado
-  )
-  const prestamosVisibles =
-    vistaPrestamos === 'cancelados'
-      ? prestamosCancelados
-      : vistaPrestamos === 'rechazados'
-      ? prestamosRechazados
-      : vistaPrestamos === 'renovados'
-      ? prestamosRenovados
-      : prestamosActivos
+  const prestamosRenovados = prestamosOrdenados.filter(p=>!esRechazado(p)&&p.renovado)
+  const prestamosCancelados = prestamosOrdenados.filter(p=>esCancelado(p)||(solicitudEstaAprobada(p)&&!p.renovado&&p.totalCuotas>0&&calcularResumenCuotas(p,cronogramas[p.id],diaActual)?.pagadas===Number(p.totalCuotas)))
+  const prestamosPendientes=prestamosOrdenados.filter(p=>!esRechazado(p)&&!p.renovado&&!solicitudEstaAprobada(p))
+  const prestamosActivos=prestamosOrdenados.filter(p=>solicitudEstaAprobada(p)&&!p.renovado&&!esRechazado(p)&&!prestamosCancelados.some(x=>x.id===p.id)).sort((a,b)=>{
+    const prioridad=p=>{const r=calcularResumenCuotas(p,cronogramas[p.id],diaActual);return r?.nVencidas?4:r?.venceHoy?3:r?.revision>0?2:r?.proxima&&Date.parse(r.proxima)-Date.parse(diaActual)<=3*86400000?1:0}
+    return prioridad(b)-prioridad(a)
+  })
+  const idsHistorial=new Set([...prestamosCancelados,...prestamosRenovados,...prestamosRechazados].map(p=>p.id))
+  const prestamosHistoricos=prestamosOrdenados.filter(p=>idsHistorial.has(p.id))
+  const vistaActual=vistaPrestamos==='pendientes'&&!prestamosPendientes.length?'activos':vistaPrestamos
+  const categoriasHistorial=[{id:'todos',nombre:'Todos',lista:prestamosHistoricos},{id:'cancelados',nombre:'Cancelados',lista:prestamosCancelados},{id:'renovados',nombre:'Renovados',lista:prestamosRenovados},{id:'rechazados',nombre:'Rechazados',lista:prestamosRechazados}]
+  const historialFiltrado=(categoriasHistorial.find(x=>x.id===filtroHistorial)?.lista||prestamosHistoricos).filter(p=>!buscarHistorial.trim()||(p.numeroPrestamo!=null&&String(p.numeroPrestamo).padStart(4,'0').includes(buscarHistorial.trim())))
+  const prestamosVisibles=vistaActual==='historial'?historialFiltrado:vistaActual==='pendientes'?prestamosPendientes:prestamosActivos
+  const tabsPrestamos=[{id:'activos',nombre:'Activos',cantidad:prestamosActivos.length},...(prestamosPendientes.length?[{id:'pendientes',nombre:'Por aprobar',cantidad:prestamosPendientes.length}]:[]),{id:'historial',nombre:'Historial',cantidad:prestamosHistoricos.length}]
+  function cambiarVista(id){setPrestamoExpandido(null);setVistaPrestamos(id);setFiltroHistorial('todos');setBuscarHistorial('')}
 
   return (
     <div className="min-h-screen bg-paper pb-16">
@@ -287,59 +291,18 @@ export default function DetalleCliente() {
           </div>
         )}
 
-        {prestamos.length > 0 && (
-          <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface p-1">
-            <button
-              type="button"
-              onClick={() => {setPrestamoExpandido(null);setVistaPrestamos('activos')}}
-              className={`rounded-lg py-2 text-sm font-medium transition-colors ${
-                vistaPrestamos === 'activos' ? 'bg-brand text-white' : 'text-ink-soft'
-              }`}
-            >
-              Activos ({prestamosActivos.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {setPrestamoExpandido(null);setVistaPrestamos('renovados')}}
-              className={`rounded-lg py-2 text-sm font-medium transition-colors ${
-                vistaPrestamos === 'renovados' ? 'bg-brand text-white' : 'text-ink-soft'
-              }`}
-            >
-              Renovados ({prestamosRenovados.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {setPrestamoExpandido(null);setVistaPrestamos('cancelados')}}
-              className={`rounded-lg py-2 text-sm font-medium transition-colors ${
-                vistaPrestamos === 'cancelados' ? 'bg-brand text-white' : 'text-ink-soft'
-              }`}
-            >
-              Cancelados ({prestamosCancelados.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {setPrestamoExpandido(null);setVistaPrestamos('rechazados')}}
-              className={`rounded-lg py-2 text-sm font-medium transition-colors ${
-                vistaPrestamos === 'rechazados' ? 'bg-brand text-white' : 'text-ink-soft'
-              }`}
-            >
-              Rechazados ({prestamosRechazados.length})
-            </button>
-          </div>
-        )}
-
-        {prestamos.length > 0 && prestamosVisibles.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-ink-soft">
-            {vistaPrestamos === 'cancelados'
-              ? 'Todavia no tiene ningun prestamo cancelado.'
-              : vistaPrestamos === 'rechazados'
-              ? 'Todavia no tiene ningun prestamo rechazado.'
-              : vistaPrestamos === 'renovados'
-              ? 'Todavia no tiene ningun prestamo renovado.'
-              : 'No tiene prestamos activos en este momento.'}
-          </div>
-        )}
-
+        <div className="flex gap-1 rounded-xl border border-line bg-surface p-1" aria-label="Categorías de préstamos">
+          {tabsPrestamos.map(t=><button key={t.id} type="button" aria-pressed={vistaActual===t.id} onClick={()=>cambiarVista(t.id)} className={'min-w-0 flex-1 rounded-lg px-1 py-2.5 text-xs font-bold sm:text-sm '+(vistaActual===t.id?'bg-brand text-white':'text-ink-soft')}><span className="block">{t.nombre}</span><span className="block text-xs opacity-80">{t.cantidad}</span></button>)}
+        </div>
+        {vistaActual==='historial'&&<section className="space-y-3 rounded-2xl border border-line bg-surface p-3">
+          <div><h3 className="font-bold text-ink">Historial de préstamos</h3><p className="text-xs text-ink-soft">Consulta operaciones anteriores y solicitudes rechazadas.</p></div>
+          <div className="grid grid-cols-3 gap-2">{categoriasHistorial.slice(1).map((t,i)=><button key={t.id} type="button" aria-pressed={filtroHistorial===t.id} onClick={()=>{setFiltroHistorial(filtroHistorial===t.id?'todos':t.id);setPrestamoExpandido(null)}} className={'rounded-xl border px-1 py-3 text-center '+(filtroHistorial===t.id?'border-brand bg-brand-soft':'border-line bg-paper')}><span className={'block text-lg font-extrabold '+['text-success','text-brand','text-danger'][i]}>{t.lista.length}</span><span className="text-[11px] font-semibold">{t.nombre}</span></button>)}</div>
+          <label className="block text-xs font-semibold text-ink-soft">Buscar por número<input type="search" inputMode="numeric" value={buscarHistorial} onChange={e=>{setBuscarHistorial(e.target.value.replace(/\D/g,''));setPrestamoExpandido(null)}} placeholder="Ej. 0107" className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm text-ink"/></label>
+          <div className="flex items-center justify-between text-xs text-ink-soft"><span>{prestamosVisibles.length} resultado(s)</span>{filtroHistorial!=='todos'&&<button type="button" className="font-bold text-brand" onClick={()=>{setFiltroHistorial('todos');setPrestamoExpandido(null)}}>Ver todo el historial</button>}</div>
+        </section>}
+        {vistaActual==='pendientes'&&<p className="rounded-xl bg-gold-soft p-3 text-xs text-gold">Estas solicitudes todavía no están aprobadas y no se incluyen en el saldo activo.</p>}
+        {vistaActual==='activos'&&<div className="flex justify-between"><h3 className="text-sm font-bold">Préstamos vigentes</h3><span className="text-xs text-ink-soft">Vencidos primero</span></div>}
+        {prestamosVisibles.length===0&&<p className="rounded-xl border border-dashed border-line p-4 text-center text-sm text-ink-soft">{vistaActual==='historial'?'No hay préstamos que coincidan.':vistaActual==='pendientes'?'No hay solicitudes por aprobar.':'No hay préstamos activos.'}</p>}
         <ul className="space-y-3">
           {prestamosVisibles.map((p, index) => {
             const pagadas = p.cuotasPagadas || 0
@@ -350,11 +313,11 @@ export default function DetalleCliente() {
             // un prestamo y empieza el siguiente (antes todos eran blancos
             // y el boton "Editar solicitud" parecia flotar entre dos).
             const puedeEditar =
-              esPropietario &&
+              vistaActual!=='historial' && esPropietario &&
               (esMaestro
                 ? !p.renovado && !(p.cuotasPagadas > 0)
                 : p.estadoSolicitud === ESTADO_SOLICITUD.PENDIENTE)
-            const puedeRenovar = esPropietario && debeOfrecerRenovacion(p)
+            const puedeRenovar = vistaActual==='activos' && esPropietario && debeOfrecerRenovacion(p)
 
             return (
               <li key={p.id}>
@@ -943,8 +906,8 @@ function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
   const r=calcularResumenCuotas(p,datos,hoy)
   const aprobado=solicitudEstaAprobada(p)
   const cancelado=p.totalCuotas>0&&(r?r.pagadas:p.cuotasPagadas)>=p.totalCuotas
-  const estado=p.renovado?'Renovado':p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO?'Rechazado':!aprobado?'Por aprobar':cancelado?'Cancelado':!r?'Sin verificar':r.nVencidas?'Vencido':r.venceHoy?'Vence hoy':r.revision>0?'Por verificar':'Al día'
-  const estilo=['Vencido','Rechazado'].includes(estado)?'bg-danger-soft text-danger':['Por aprobar','Vence hoy','Por verificar'].includes(estado)?'bg-gold-soft text-gold':['Al día','Cancelado'].includes(estado)?'bg-success-soft text-success':'bg-paper text-ink-soft'
+  const estado=p.renovado?'Renovado':p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO?'Rechazado':!aprobado?'Por aprobar':cancelado?'Cancelado':!r?'Sin verificar':r.nVencidas?'Vencido':r.venceHoy?'Vence hoy':r.revision>0?'Por verificar':r.proxima&&Date.parse(r.proxima)-Date.parse(hoy)<=3*86400000?'Próximo a vencer':'Al día'
+  const estilo=['Vencido','Rechazado'].includes(estado)?'bg-danger-soft text-danger':['Por aprobar','Vence hoy','Por verificar'].includes(estado)?'bg-gold-soft text-gold':['Al día','Cancelado'].includes(estado)?'bg-success-soft text-success':['Renovado','Próximo a vencer'].includes(estado)?'bg-brand-soft text-brand':'bg-paper text-ink-soft'
   const pagadas=r?r.pagadas:Number(p.cuotasPagadas||0)
   const total=Number(p.totalCuotas||0)
   const progreso=total?Math.min(100,Math.round(pagadas/total*100)):0
@@ -954,6 +917,8 @@ function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
     {aprobado&&!p.renovado&&<div className="grid grid-cols-2 gap-2 rounded-xl bg-paper p-3"><div><p className="text-xs text-ink-soft">Pagado confirmado</p><p className="money font-bold text-success">{r?moneda(r.pagado):'—'}</p></div><div><p className="text-xs text-ink-soft">Pendiente de cobro</p><p className={'money font-bold '+(r?.nVencidas?'text-danger':'text-brand')}>{r?moneda(r.saldo):'—'}</p></div>{r?.revision>0&&<p className="col-span-2 text-xs text-gold">Por verificar: {moneda(r.revision)}</p>}{r?.nVencidas>0&&<p className="col-span-2 text-xs font-semibold text-danger">{r.nVencidas} vencida(s) · hasta {r.atraso} días de atraso</p>}{r?.proxima&&<p className="col-span-2 text-xs text-ink-soft">Próximo vencimiento: {fechaCorta(r.proxima)}</p>}</div>}
     <div className="space-y-1"><div className="flex justify-between text-xs text-ink-soft"><span>{pagadas} de {total} cuotas pagadas</span><span>{progreso}%</span></div><div className="h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand" style={{width:progreso+'%'}}/></div></div>
     <p className="text-xs text-ink-soft">Capital: {moneda(Number(p.montoPrestado||0))} · Interés: {p.montoInteres!=null?moneda(Number(p.montoInteres)):'—'} · Seguro: {moneda(Number(p.montoSeguro||0))}</p>
+    {cancelado&&p.fechaCompletado&&<p className="text-xs text-success">Cancelado: {fechaCorta(p.fechaCompletado)}</p>}
+    {p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO&&p.motivoRechazoCredito&&<p className="rounded-lg bg-danger-soft p-2 text-xs text-danger">Motivo: {p.motivoRechazoCredito}</p>}
     {p.renovado&&p.prestamoRenovacionId&&<p className="text-xs text-ink-soft">Renovado en préstamo {numeroVisible(prestamos.find(x=>x.id===p.prestamoRenovacionId))}</p>}
     {p.prestamoOrigenId&&<p className="text-xs text-ink-soft">Renovación de {numeroVisible(prestamos.find(x=>x.id===p.prestamoOrigenId))}</p>}
     <div className="rounded-xl bg-brand-soft py-2.5 text-center text-sm font-bold text-brand">{expandido?'Ocultar cronograma ⌃':'Ver cronograma ⌄'}</div>
