@@ -172,14 +172,16 @@ export default function DetalleComisionista() {
           {vista!=='cobranzas'&&<input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder={vista==='clientes'?'Buscar nombre, DNI o celular':'Buscar cliente o número de préstamo'} className="w-full rounded-xl border border-line bg-paper p-3 text-sm"/>}
           {vista==='clientes'&&<>
             <p className="text-xs text-ink-soft">{clientesFiltrados.length} clientes encontrados</p>
-            <div className="cartera-comisionista-grid grid gap-3">{clientesFiltrados.map(c=>{
+            <div className="overflow-hidden rounded-xl border border-line bg-surface divide-y divide-line">{clientesFiltrados.map(c=>{
               const propios=activos.filter(p=>p.clienteId===c.id),rs=propios.map(p=>calcularResumenCuotas(p,cronogramas[p.id],hoy)),ok=rs.every(Boolean)
               const whatsapp=construirLinkWhatsapp(c.telefono)
-              return <article key={c.id} className="rounded-xl border border-line bg-surface p-4 space-y-3">
-                <div className="flex items-center gap-3"><AvatarBusqueda cliente={c} onVer={setFoto}/><Link to={'/clientes/'+c.id} className="min-w-0 flex-1"><p className="break-words font-bold">{c.nombre||'Sin nombre'}</p><EtiquetaEstadoCliente estado={c.estado}/></Link></div>
-                <div className="grid grid-cols-2 gap-2 rounded-lg bg-paper p-3"><div><p className="text-xs text-ink-soft">Saldo pendiente</p><p className="money text-lg font-bold text-brand">{ok?dinero(sumar(rs,'saldo')):'—'}</p></div><div><p className="text-xs text-ink-soft">Cuotas vencidas</p><p className="font-bold text-danger">{ok?sumar(rs,'nVencidas'):'—'}</p></div></div>
-                <p className="text-xs text-ink-soft">{propios.length} préstamos activos</p>
-                <div className="flex gap-2"><Link to={'/clientes/'+c.id} className="flex-1 rounded-lg bg-brand-soft p-2 text-center text-xs font-bold text-brand">Ver ficha ›</Link>{whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 rounded-lg border border-success/20 bg-success-soft px-3 text-xs font-bold text-success"><WhatsappIcon className="h-4 w-4"/>WhatsApp</a>}</div>
+              const vencidas=ok?sumar(rs,'nVencidas'):null
+              return <article key={c.id} className="fila-cliente-compacta p-3">
+                <div className="fila-cliente-identidad flex min-w-0 items-center gap-3"><AvatarBusqueda cliente={c} onVer={setFoto}/><Link to={'/clientes/'+c.id} className="min-w-0 flex-1"><p className="break-words font-bold">{c.nombre||'Sin nombre'}</p><EtiquetaEstadoCliente estado={c.estado}/></Link></div>
+                <div className="min-w-0"><p className="text-xs text-ink-soft">Saldo pendiente</p><p className="money text-base font-bold text-brand">{ok?dinero(sumar(rs,'saldo')):'—'}</p></div>
+                <div className="min-w-0"><p className="text-xs text-ink-soft">Cuotas vencidas</p><p className={'font-bold '+(vencidas>0?'text-danger':'text-ink')}>{vencidas??'—'}</p></div>
+                <div className="min-w-0"><p className="text-xs text-ink-soft">Préstamos activos</p><p className="font-bold">{propios.length}</p></div>
+                <div className="fila-cliente-acciones flex flex-wrap gap-2"><Link to={'/clientes/'+c.id} className="flex-1 rounded-lg bg-brand-soft px-3 py-2 text-center text-xs font-bold text-brand">Ver ficha ›</Link>{whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 rounded-lg border border-success/20 bg-success-soft px-3 py-2 text-xs font-bold text-success"><WhatsappIcon className="h-4 w-4"/>WhatsApp</a>}</div>
               </article>
             })}</div>{!clientesFiltrados.length&&<p className="text-sm text-ink-soft">No se encontraron clientes.</p>}
           </>}

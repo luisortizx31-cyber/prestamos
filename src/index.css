@@ -124,3 +124,12 @@ html[data-vista="movil"] .contenido-adaptable { max-width: 672px; }
 body:has(.inicio-global) { padding-bottom:72px; }
 
 @media(min-width:1000px){html:not([data-vista="movil"]) .cartera-comisionista-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));align-items:start}}
+
+/* Listados compactos: una fila por registro, detalle bajo demanda. */
+.fila-prestamo-compacta,.fila-cliente-compacta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:center}
+.fila-prestamo-accion,.fila-cliente-identidad,.fila-cliente-acciones{grid-column:1/-1}
+@media(min-width:1000px){
+ html:not([data-vista="movil"]) .fila-prestamo-compacta{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:16px}
+ html:not([data-vista="movil"]) .fila-cliente-compacta{grid-template-columns:minmax(0,2fr) minmax(0,1.15fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.3fr);gap:16px}
+ html:not([data-vista="movil"]) :is(.fila-prestamo-accion,.fila-cliente-identidad,.fila-cliente-acciones){grid-column:auto}
+}

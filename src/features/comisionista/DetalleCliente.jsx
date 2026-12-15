@@ -297,7 +297,7 @@ export default function DetalleCliente() {
         {vistaActual==='pendientes'&&<p className="rounded-xl bg-gold-soft p-3 text-xs text-gold">Estas solicitudes todavía no están aprobadas y no se incluyen en el saldo activo.</p>}
         {vistaActual==='activos'&&<div className="flex justify-between"><h3 className="text-sm font-bold">Préstamos vigentes</h3><span className="text-xs text-ink-soft">Vencidos primero</span></div>}
         {prestamosVisibles.length===0&&<p className="rounded-xl border border-dashed border-line p-4 text-center text-sm text-ink-soft">{vistaActual==='historial'?'No hay préstamos que coincidan.':vistaActual==='pendientes'?'No hay solicitudes por aprobar.':'No hay préstamos activos.'}</p>}
-        <ul className="prestamos-adaptables space-y-3">
+        <ul className="space-y-3">
           {prestamosVisibles.map((p, index) => {
             const pagadas = p.cuotasPagadas || 0
             const total = p.totalCuotas || 0
@@ -325,7 +325,7 @@ export default function DetalleCliente() {
                     onClick={() => setPrestamoExpandido(expandido ? null : p.id)}
                     aria-expanded={expandido} className="w-full p-4 text-left active:bg-paper transition-colors"
                   >
-                    <CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={diaActual} expandido={expandido}/>
+                    {expandido?<CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={diaActual} expandido={expandido}/>:<FilaPrestamoCompacta prestamo={p} datos={cronogramas[p.id]} hoy={diaActual}/>}
                   </button>
 
                   {/* Cuotas expandidas en tiempo real */}
@@ -345,7 +345,7 @@ export default function DetalleCliente() {
                   {/* Acciones del prestamo: van dentro de la misma tarjeta
                       (con separador) para que quede claro a cual de los
                       prestamos pertenecen. */}
-                  {(puedeEditar || puedeRenovar) && (
+                  {expandido && (puedeEditar || puedeRenovar) && (
                     <div className="border-t border-line px-4 pb-4">
                       {puedeEditar && (
                         <BotonEditarPrestamo
@@ -977,4 +977,22 @@ function AccesoPrestamos({prestamos,total,cronogramas,hoy,onAbrir}){
     </div>
     <button type="button" onClick={onAbrir} className="flex w-full items-center justify-between gap-3 p-4 text-left text-brand"><span><span className="block text-sm font-extrabold">Ver préstamos</span><span className="block text-xs text-ink-soft">{total} registrados · Cronogramas y pagos</span></span><span aria-hidden="true" className="text-xl">›</span></button>
   </section>
+}
+
+function FilaPrestamoCompacta({prestamo:p,datos,hoy}){
+ const r=calcularResumenCuotas(p,datos,hoy)
+ const aprobado=solicitudEstaAprobada(p)
+ const total=Number(p.totalCuotas||0),pagadas=r?r.pagadas:Number(p.cuotasPagadas||0)
+ const cancelado=total>0&&pagadas>=total
+ const estado=p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO?'Rechazado':!aprobado?'Por aprobar':p.renovado?'Renovado':cancelado?'Cancelado':!r?'Sin verificar':r.nVencidas?'Vencido':r.venceHoy?'Vence hoy':r.revision>0?'Por verificar':r.proxima&&Date.parse(r.proxima)-Date.parse(hoy)<=3*86400000?'Próximo a vencer':'Al día'
+ const color=['Vencido','Rechazado'].includes(estado)?'bg-danger-soft text-danger':['Por aprobar','Por verificar','Vence hoy','Próximo a vencer'].includes(estado)?'bg-gold-soft text-gold':'bg-brand-soft text-brand'
+ const numero=Number.isSafeInteger(p.numeroCliente)&&p.numeroCliente>0?'N.º '+String(p.numeroCliente).padStart(3,'0'):'Sin número'
+ const saldo=aprobado&&!p.renovado&&r?moneda(r.saldo):'—'
+ return <div className="fila-prestamo-compacta">
+   <div className="min-w-0"><p className="text-lg font-extrabold text-brand">Préstamo {numero}</p><p className="text-xs text-ink-soft">{TIPO_CUOTA_LABELS[p.tipoCuota]||'—'} · {total} cuotas</p><p className="text-xs text-ink-soft">Inicio: {fechaCorta(p.fechaInicio)}</p></div>
+   <div className="min-w-0"><p className="text-xs text-ink-soft">Capital prestado</p><p className="money text-lg font-bold">{moneda(Number(p.montoPrestado||0))}</p></div>
+   <div className="min-w-0"><p className="text-xs text-ink-soft">Saldo pendiente</p><p className={'money text-lg font-extrabold '+(estado==='Vencido'?'text-danger':'text-brand')}>{saldo}</p></div>
+   <div className="min-w-0"><span className={'inline-block rounded-full px-2.5 py-1 text-xs font-bold '+color}>{estado}</span><p className="mt-1 text-xs text-ink-soft">{pagadas}/{total} cuotas pagadas</p>{aprobado&&!p.renovado&&!cancelado&&r?.nVencidas>0&&<p className="text-xs font-semibold text-danger">{r.nVencidas} vencidas · {r.atraso} días</p>}</div>
+   <div className="fila-prestamo-accion rounded-lg bg-brand-soft px-3 py-2.5 text-center text-xs font-bold text-brand">Ver detalle y cronograma ⌄</div>
+ </div>
 }
