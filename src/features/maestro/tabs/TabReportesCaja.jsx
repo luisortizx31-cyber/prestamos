@@ -3,7 +3,7 @@ import { numeroVisible } from '../../../services/numeracionPrestamos'
 import { Link } from 'react-router-dom'
 import { collectionGroup, collection, getDocs, query, where } from 'firebase/firestore'
 import { doc, getDoc } from 'firebase/firestore'
-import { db } from '../../../config/firebase'
+import { db, auth } from '../../../config/firebase'
 import {
   listarTodosLosPrestamos,
   marcarComisionesComoPagadas,
@@ -18,6 +18,7 @@ const MESES_RIESGO = 4
 export default function TabReportesCaja({moduloInicial}={}) {
   const [resumen, setResumen] = useState(null)
   const [comisiones, setComisiones] = useState([])
+  const [comisionesSinResponsable,setComisionesSinResponsable]=useState(0)
   const [comisionesPagadas, setComisionesPagadas] = useState([])
   const [verHistorialComisiones, setVerHistorialComisiones] = useState(false)
   const [procesandoComision, setProcesandoComision] = useState(null) // key del grupo en proceso
@@ -133,7 +134,7 @@ export default function TabReportesCaja({moduloInicial}={}) {
             mapa[key] = {
               key,
               comisionistaId: p.comisionistaId,
-              comisionistaNombre: nombresComisionista[p.comisionistaId] || 'Comisionista',
+              comisionistaNombre: p.comisionistaId===auth.currentUser?.uid?'Mi cartera (Maestro)':nombresComisionista[p.comisionistaId] || 'Responsable no identificado',
               corte: p.cortePago,
               fechaPago: p.fechaPagoComision,
               total: 0,
@@ -150,8 +151,10 @@ export default function TabReportesCaja({moduloInicial}={}) {
         return Object.values(mapa)
       }
 
-      const prestamosConComision = prestamos.filter((p) => p.comisionGanada)
-      setComisiones(agruparComisiones(prestamosConComision.filter((p) => !p.comisionPagada)))
+      const prestamosConComision = prestamos.filter((p) => Number(p.comisionGanada)>0)
+      const idsComisionistas=new Set(snapComisionistas.docs.map(d=>d.id))
+      setComisionesSinResponsable(prestamosConComision.filter(p=>!p.comisionPagada&&p.comisionistaId!==auth.currentUser?.uid&&!idsComisionistas.has(p.comisionistaId)).length)
+      setComisiones(agruparComisiones(prestamosConComision.filter((p) => !p.comisionPagada&&idsComisionistas.has(p.comisionistaId))))
       setComisionesPagadas(agruparComisiones(prestamosConComision.filter((p) => p.comisionPagada)))
 
       // Clientes riesgosos (>4 meses de retraso)
@@ -296,6 +299,7 @@ export default function TabReportesCaja({moduloInicial}={}) {
       {vista==='comision'&&<section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-extrabold text-ink">Pago de comisiones</h2><p className="text-xs text-ink-soft">Selecciona los préstamos que deseas liquidar. Registra el pago después de entregar el dinero.</p></div><BotonExportarExcel nombreArchivo="comisiones_comisionistas" nombreHoja="Comisiones" label="Excel" columnas={[{header:'Comisionista',key:'comisionistaNombre',width:25},{header:'Cliente',key:'nombre',width:25},{header:'Préstamo',key:'numero',width:20},{header:'Capital',key:'capital',width:15},{header:'Comisión',key:'comision',width:15},{header:'Estado',key:'estado',width:15},{header:'Fecha programada',key:'fechaPagoTexto',width:20},{header:'Pago registrado',key:'pagadaTexto',width:20}]} filas={[...comisiones.map(g=>({...g,estado:'Pendiente'})),...comisionesPagadas.map(g=>({...g,estado:'Pagada'}))].flatMap(g=>g.detalle.map(p=>({...p,comisionistaNombre:g.comisionistaNombre,estado:g.estado,fechaPagoTexto:formatFecha(g.fechaPago),pagadaTexto:formatFecha(p.pagadaEn)})))}/></div>
         <div className="grid grid-cols-2 gap-3"><div className="rounded-xl bg-brand p-4 text-white"><p className="text-xs text-white/80">Pendiente de liquidar</p><p className="money text-xl font-extrabold">{dinero(comisiones.reduce((s,g)=>s+g.total,0))}</p><p className="text-xs">{comisiones.reduce((s,g)=>s+g.cantidad,0)} comisiones</p></div><div className="rounded-xl border border-line bg-surface p-4"><p className="text-xs text-ink-soft">Pagado histórico</p><p className="money text-xl font-extrabold text-success">{dinero(comisionesPagadas.reduce((s,g)=>s+g.total,0))}</p><p className="text-xs text-ink-soft">{comisionesPagadas.reduce((s,g)=>s+g.cantidad,0)} comisiones</p></div></div>
+        {comisionesSinResponsable>0&&<p role="status" className="rounded-lg border border-line p-3 text-sm text-ink-soft">{comisionesSinResponsable} registro(s) de comisión sin comisionista identificado, excluidos del pago hasta revisar su responsable.</p>}
         {avisoComision&&<p role="status" className="rounded-xl border border-line bg-surface p-3 text-sm">{avisoComision}</p>}
         {!comisiones.length&&<p className="rounded-xl border border-dashed border-line p-5 text-center text-sm text-ink-soft">No hay comisiones pendientes.</p>}
         {comisiones.map(g=>{const elegidas=seleccionGrupo(g);const todas=elegidas.length===g.detalle.length;return <section key={g.key} className="overflow-hidden rounded-2xl border border-line bg-surface">

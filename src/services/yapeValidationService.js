@@ -52,9 +52,13 @@ async function aplicarCobro(transaction,cuotaRef,datos,monto,campos,contexto,cli
   const p=contexto.p
   const actualizacion={cuotasPagadas:increment(1)}
   if(completa&&p.totalCuotas>0&&(p.cuotasPagadas||0)+1===p.totalCuotas&&!p.comisionGanada){
-    const numero=(await contarPrestamosCompletadosDeCliente(clienteId))+1
-    const corte=calcularCortePago(new Date())
-    Object.assign(actualizacion,{comisionGanada:calcularComisionComisionista(p.montoPrestado||0,numero),fechaCompletado:serverTimestamp(),cortePago:corte.corte,fechaPagoComision:corte.fechaPago})
+    actualizacion.fechaCompletado=serverTimestamp()
+    const propietario=p.comisionistaId===contexto.uid?{role:'master'}:p.comisionistaId?(await getDoc(doc(db,'usuarios',p.comisionistaId))).data():null
+    if(propietario?.role==='collector'){
+      const numero=(await contarPrestamosCompletadosDeCliente(clienteId))+1
+      const corte=calcularCortePago(new Date())
+      Object.assign(actualizacion,{comisionGanada:calcularComisionComisionista(p.montoPrestado||0,numero),cortePago:corte.corte,fechaPagoComision:corte.fechaPago})
+    }
   }
   transaction.update(cuotaRef,completa?{...campos,estado:ESTADO_CUOTA.PAGADO,montoPagado:datos.monto,montoAbono:null,fechaPago:serverTimestamp(),fechaAprobacion:serverTimestamp(),cobradoPorUid:contexto.uid,aprobadoPorUid:contexto.uid}:{estado:ESTADO_CUOTA.PENDIENTE,montoPagado:acumulado,montoAbono:null,metodoPago:null,codigoYape:null,montoEfectivo:null,fechaPago:null,fechaUltimoAbono:serverTimestamp(),cobradoPorUid:contexto.uid,aprobadoPorUid:contexto.uid})
   if(completa)transaction.update(contexto.ref,actualizacion)

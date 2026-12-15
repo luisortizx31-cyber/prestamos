@@ -252,7 +252,7 @@ export async function listarPrestamosPorCliente(clienteId) {
  */
 export async function contarPrestamosCompletadosDeCliente(clienteId) {
   const prestamos = await listarPrestamosPorCliente(clienteId)
-  return prestamos.filter((p) => p.comisionGanada > 0).length
+  return prestamos.filter((p) => p.comisionGanada > 0 || (Number(p.totalCuotas)>0 && Number(p.cuotasPagadas||0)>=Number(p.totalCuotas) && !p.renovado && p.estadoSolicitud!=='pendiente' && p.estadoSolicitud!=='rechazado')).length
 }
 
 /**

@@ -81,6 +81,9 @@ export async function aprobarCuota({ prestamoId, cuotaId, clienteId }) {
     // cuantos prestamos de ESTE cliente ya se completaron antes (ver
     // calcularComisionComisionista en comisionService.js).
     if (seCompletaPrestamo && !datosPrestamo.comisionGanada) {
+      actualizacionPrestamo.fechaCompletado = serverTimestamp()
+      const propietario=datosPrestamo.comisionistaId?(await getDoc(doc(db,'usuarios',datosPrestamo.comisionistaId))).data():null
+      if(propietario?.role==='collector'){
       const numeroPrestamoDelCliente = (await contarPrestamosCompletadosDeCliente(clienteId)) + 1
       const ahora = new Date()
       const corte = calcularCortePago(ahora)
@@ -91,6 +94,7 @@ export async function aprobarCuota({ prestamoId, cuotaId, clienteId }) {
       actualizacionPrestamo.fechaCompletado = serverTimestamp()
       actualizacionPrestamo.cortePago = corte.corte
       actualizacionPrestamo.fechaPagoComision = corte.fechaPago
+      }
     }
 
     transaction.update(prestamoRef, actualizacionPrestamo)
@@ -255,8 +259,15 @@ export async function aprobarCuotasEnLote(items) {
     })
   )
 
+  const rolesPropietarios={}
+  await Promise.all([...new Set(prestamosQueCompletan.map(id=>datosPrestamos[id].comisionistaId).filter(Boolean))].map(async uid=>{rolesPropietarios[uid]=(await getDoc(doc(db,'usuarios',uid))).data()?.role}))
   prestamosQueCompletan.forEach((prestamoId) => {
     const datos = datosPrestamos[prestamoId]
+    if(rolesPropietarios[datos.comisionistaId]!=='collector'){
+      batch.update(doc(db,'prestamos',prestamoId),{fechaCompletado:serverTimestamp()})
+      contadoresPorCliente[datos.clienteId]+=1
+      return
+    }
     contadoresPorCliente[datos.clienteId] += 1
     const ahora = new Date()
     const corte = calcularCortePago(ahora)
