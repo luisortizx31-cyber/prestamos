@@ -132,7 +132,6 @@ export default function PanelMaestro() {
     setParams(prev=>{const next=new URLSearchParams(prev);next.set('vista',id);next.delete('modulo');return next},{replace:true})
     try { localStorage.setItem('prestamos:tabMaestro', id) } catch { /* storage unavailable */ }
   }
-  const [exportacionAbierta,setExportacionAbierta]=useState(false)
   const [recordatoriosAbiertos,setRecordatoriosAbiertos]=useState(false)
   const [pendientes, setPendientes] = useState({ solicitudes: 0, cobros: 0, recalendarizaciones: 0 })
   const [estadoPush, setEstadoPush] = useState({ soportado: true, permiso: 'default', activado: false })
@@ -307,15 +306,7 @@ export default function PanelMaestro() {
           <div className="relative -mt-10"><BuscadorGlobalClientes maestroId={usuarioAuth?.uid} />
           </div>
           <section className="mb-5 overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
-            <button type="button" aria-expanded={exportacionAbierta} aria-controls="exportacion-inicio" onClick={()=>setExportacionAbierta(v=>!v)} className="flex w-full items-center gap-3 p-4 text-left hover:bg-brand-soft">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0 text-brand"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
-              <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-brand">Exportar clientes deudores</span><span className="block text-xs text-ink-soft">Excel, PDF y compartir</span></span>
-              <span className="rounded-lg bg-brand-soft px-3 py-2 text-xs font-bold text-brand">{exportacionAbierta?'Ocultar ⌃':'Abrir ⌄'}</span>
-            </button>
-            {exportacionAbierta&&<div id="exportacion-inicio" className="border-t border-line p-3"><CentroVencimientos maestroId={usuarioAuth?.uid} soloExportar/></div>}
-          </section>
-          <section className="mb-5 overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
-            <button type="button" aria-expanded={recordatoriosAbiertos} onClick={()=>setRecordatoriosAbiertos(v=>!v)} className="flex w-full items-center gap-3 p-4 text-left hover:bg-brand-soft"><svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0 text-brand"><path d="M21 4H3v13h5l4 4v-4h9zM7 8h10M7 12h7"/></svg><span className="min-w-0 flex-1"><span className="block text-sm font-bold text-brand">Enviar recordatorios de pago</span><span className="block text-xs text-ink-soft">Elegir clientes por vencimiento</span></span><span className="rounded-lg bg-brand-soft px-3 py-2 text-xs font-bold text-brand">{recordatoriosAbiertos?'Ocultar ⌃':'Abrir ⌄'}</span></button>
+            <button type="button" aria-expanded={recordatoriosAbiertos} onClick={()=>setRecordatoriosAbiertos(v=>!v)} className="flex w-full items-center gap-3 p-4 text-left hover:bg-brand-soft"><svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0 text-brand"><path d="M21 4H3v13h5l4 4v-4h9zM7 8h10M7 12h7"/></svg><span className="min-w-0 flex-1"><span className="block text-sm font-bold text-brand">Cobranzas: consultar, exportar y enviar</span><span className="block text-xs text-ink-soft">Un solo filtro para clientes, Excel, PDF y recordatorios</span></span><span className="rounded-lg bg-brand-soft px-3 py-2 text-xs font-bold text-brand">{recordatoriosAbiertos?'Ocultar ⌃':'Abrir ⌄'}</span></button>
             {recordatoriosAbiertos&&<div className="border-t border-line p-3"><CentroVencimientos maestroId={usuarioAuth?.uid} soloRecordatorios/></div>}
           </section>
           <ResumenInicioMaestro pendientes={pendientes} onSelect={setTabActiva}/>
