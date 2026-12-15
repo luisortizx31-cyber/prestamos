@@ -1,6 +1,8 @@
+import { FotoPerfilCliente } from '../shared/FotoPerfilCliente'
+import { subirFotoPerfilCliente } from '../../services/storageService'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { doc, getDoc } from 'firebase/firestore'
+import { doc, getDoc, updateDoc } from 'firebase/firestore'
 import { db } from '../../config/firebase'
 import { listarClientesPorComisionista } from '../../services/clientesService'
 import { listarPrestamosPorComisionista } from '../../services/prestamosService'
@@ -91,16 +93,18 @@ export default function DetalleComisionista() {
 
   return (
     <div className="min-h-screen bg-paper pb-10">
-      <main className="mx-auto max-w-2xl p-4 space-y-4">
+      <main className="contenido-adaptable mx-auto max-w-2xl p-4 space-y-4">
         <button type="button" onClick={() => navigate(-1)} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">← Volver</button>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Comisionista</p>
           </div>
           <div className="relative z-10 -mt-12 flex flex-col items-center px-4 pb-4 text-center">
-            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-surface bg-paper shadow-md">
-              {comisionista?.fotoUrl ? <img src={comisionista.fotoUrl} alt={comisionista.nombre} className="h-full w-full object-cover" /> : <span className="text-3xl font-extrabold text-ink-soft">{(comisionista?.nombre || '?').trim().charAt(0).toUpperCase()}</span>}
-            </div>
+            {comisionista&&<FotoPerfilCliente key={comisionistaId} fotoUrl={comisionista.fotoUrl} nombre={comisionista.nombre} onGuardar={async blob=>{
+              const fotoUrl=blob?await subirFotoPerfilCliente('comisionista_'+comisionistaId,blob):null
+              await updateDoc(doc(db,'usuarios',comisionistaId),{fotoUrl})
+              setComisionista(prev=>prev?.id===comisionistaId?{...prev,fotoUrl}:prev)
+            }}/>}
             <h1 className="mt-2 break-words text-xl font-extrabold text-ink">{comisionista?.nombre || 'Sin nombre'}</h1>
             {comisionista && <span className={'mt-2 rounded-full px-2.5 py-1 text-xs font-bold ' + (comisionista.activo === false ? 'bg-danger-soft text-danger' : 'bg-success-soft text-success')}>{comisionista.activo === false ? 'Inactivo' : 'Activo'}</span>}
           </div>
