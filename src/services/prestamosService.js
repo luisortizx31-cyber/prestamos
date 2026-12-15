@@ -4,12 +4,13 @@ import {
   getDoc,
   updateDoc,
   writeBatch,
+  runTransaction,
   getDocs,
   query,
   where,
   serverTimestamp,
 } from 'firebase/firestore'
-import { db } from '../config/firebase'
+import { db, auth } from '../config/firebase'
 import { calcularMontos, generarCronograma } from '../utils/calcularCronograma'
 import { ESTADO_SOLICITUD } from '../models/prestamo'
 import { numeracionPrestamos } from './numeracionPrestamos'
@@ -271,15 +272,26 @@ export async function listarTodosLosPrestamos() {
  * puede dejar de mostrarla como pendiente. Se usa cuando el Maestro le
  * deposita/entrega el corte a un comisionista.
  */
-export async function marcarComisionesComoPagadas(prestamoIds) {
-  const batch = writeBatch(db)
-  prestamoIds.forEach((id) => {
-    batch.update(doc(db, 'prestamos', id), {
-      comisionPagada: true,
-      comisionPagadaEn: serverTimestamp(),
-    })
+export async function marcarComisionesComoPagadas(prestamoIds, datos) {
+  const uid=auth.currentUser?.uid
+  const ids=[...new Set(prestamoIds)]
+  if(!uid||!ids.length||ids.length>200||!datos||!['Efectivo','Yape','Plin','Transferencia'].includes(datos.metodo)||!/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha))throw Error('Datos de liquidación inválidos')
+  if(datos.metodo!=='Efectivo'&&!datos.operacion?.trim())throw Error('Falta número de operación')
+  const liquidacionId=crypto.randomUUID()
+  return runTransaction(db,async tx=>{
+    const perfil=await tx.get(doc(db,'usuarios',uid))
+    if(perfil.data()?.role!=='master')throw Error('Sin permiso')
+    const snaps=await Promise.all(ids.map(id=>tx.get(doc(db,'prestamos',id))))
+    const propietario=snaps[0].data()?.comisionistaId
+    if(!propietario||propietario===uid)throw Error('Cartera no elegible')
+    const asesor=await tx.get(doc(db,'usuarios',propietario))
+    if(asesor.data()?.role!=='collector')throw Error('Comisionista no identificado')
+    for(const s of snaps){const p=s.data();if(!p||p.comisionistaId!==propietario||p.comisionPagada||!(Number(p.comisionGanada)>0)||p.estadoSolicitud==='pendiente'||p.estadoSolicitud==='rechazado')throw Error('Comisión ya pagada o no elegible')}
+    const total=Math.round(snaps.reduce((n,s)=>n+Number(s.data().comisionGanada),0)*100)/100
+    if(Math.abs(total-datos.total)>0.005)throw Error('El importe cambió')
+    for(const s of snaps)tx.update(s.ref,{comisionPagada:true,comisionPagadaEn:serverTimestamp(),liquidacionComision:{id:liquidacionId,metodo:datos.metodo,fecha:datos.fecha,operacion:datos.operacion||'',nota:datos.nota||'',registradoPor:uid,total}})
+    return liquidacionId
   })
-  await batch.commit()
 }
 
 /** Revierte marcarComisionesComoPagadas, por si el Maestro se equivoco. */
@@ -289,6 +301,7 @@ export async function deshacerPagoComision(prestamoIds) {
     batch.update(doc(db, 'prestamos', id), {
       comisionPagada: false,
       comisionPagadaEn: null,
+      liquidacionComision: null,
     })
   })
   await batch.commit()
