@@ -914,17 +914,50 @@ function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
   const pagadas=r?r.pagadas:Number(p.cuotasPagadas||0)
   const total=Number(p.totalCuotas||0)
   const progreso=total?Math.min(100,Math.round(pagadas/total*100)):0
-  return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><span className="inline-flex flex-wrap items-baseline gap-x-2 rounded-lg border border-brand/20 bg-brand-soft px-3 py-2 text-brand"><span className="text-[11px] font-bold uppercase tracking-wide">Préstamo</span><span className="money text-xl font-extrabold tracking-wide">{numeroVisible(p)}</span></span><span className={'rounded-full px-2.5 py-1 text-xs font-semibold '+estilo}>{estado}</span></div>
-    <div><p className="money text-2xl font-extrabold text-ink">{moneda(Number(p.montoPrestado||0))}</p><p className="text-xs text-ink-soft">Inicio: {fechaCorta(p.fechaInicio)} · {TIPO_CUOTA_LABELS[p.tipoCuota]||''}</p><p className="text-xs text-ink-soft">{p.tasaInteres}% interés · {total} cuotas</p></div>
-    {aprobado&&!p.renovado&&<div className="grid grid-cols-2 gap-2 rounded-xl bg-paper p-3"><div><p className="text-xs text-ink-soft">Pagado confirmado</p><p className="money font-bold text-success">{r?moneda(r.pagado):'—'}</p></div><div><p className="text-xs text-ink-soft">Pendiente de cobro</p><p className={'money font-bold '+(r?.nVencidas?'text-danger':'text-brand')}>{r?moneda(r.saldo):'—'}</p></div>{r?.revision>0&&<p className="col-span-2 text-xs text-gold">Por verificar: {moneda(r.revision)}</p>}{r?.nVencidas>0&&<p className="col-span-2 text-xs font-semibold text-danger">{r.nVencidas} vencida(s) · hasta {r.atraso} días de atraso</p>}{r?.proxima&&<p className="col-span-2 text-xs text-ink-soft">Próximo vencimiento: {fechaCorta(r.proxima)}</p>}</div>}
-    <div className="space-y-1"><div className="flex justify-between text-xs text-ink-soft"><span>{pagadas} de {total} cuotas pagadas</span><span>{progreso}%</span></div><div className="h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand" style={{width:progreso+'%'}}/></div></div>
-    <p className="text-xs text-ink-soft">Capital: {moneda(Number(p.montoPrestado||0))} · Interés: {p.montoInteres!=null?moneda(Number(p.montoInteres)):'—'} · Seguro: {moneda(Number(p.montoSeguro||0))}</p>
+  const vigente=aprobado&&!p.renovado
+  const capital=Number(p.montoPrestado||0)
+  const campo=(label,valor)=><div className="min-w-0"><p className="text-xs text-ink-soft">{label}</p><p className="money mt-1 break-words text-sm font-bold text-ink">{valor}</p></div>
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="inline-flex flex-wrap items-baseline gap-x-2 rounded-lg border border-brand/20 bg-brand-soft px-3 py-2 text-brand"><span className="text-[11px] font-bold uppercase tracking-wide">Préstamo</span><span className="money text-xl font-extrabold">{numeroVisible(p)}</span></div>
+      <span className={'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold '+estilo}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current"/>{estado}</span>
+    </div>
+    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
+      <div><p className="text-xs font-semibold text-ink-soft">Capital del préstamo</p><p className="money mt-1 text-2xl font-extrabold text-ink">{moneda(capital)}</p></div>
+      <div className="text-xs text-ink-soft"><p className="font-semibold text-ink">{TIPO_CUOTA_LABELS[p.tipoCuota]||'Frecuencia no registrada'} · {total} cuotas</p><p className="mt-1">Inicio: {fechaCorta(p.fechaInicio)}</p><p>Interés pactado: {p.tasaInteres??'—'}%</p></div>
+    </div>
+    {vigente&&<>
+      <div className="overflow-hidden rounded-xl border border-line">
+        <div className={'p-3 sm:p-4 '+(r?.nVencidas?'bg-danger-soft':'bg-brand-soft')}>
+          <p className={'text-xs font-bold '+(r?.nVencidas?'text-danger':'text-brand')}>Saldo pendiente de cobro</p>
+          <p className={'money mt-1 text-2xl font-extrabold '+(r?.nVencidas?'text-danger':'text-brand')}>{r?moneda(r.saldo):'—'}</p>
+          {!r&&<p className="mt-1 text-xs text-ink-soft">Pendiente de verificar cronograma</p>}
+        </div>
+        <div className="grid grid-cols-2 divide-x divide-line bg-surface">
+          <div className="min-w-0 p-3"><p className="text-xs text-ink-soft">Pagado confirmado</p><p className="money mt-1 break-words text-lg font-bold text-success">{r?moneda(r.pagado):'—'}</p></div>
+          <div className="min-w-0 p-3"><p className="text-xs text-ink-soft">Importe vencido</p><p className={'money mt-1 break-words text-lg font-bold '+(r?.nVencidas?'text-danger':'text-ink')}>{r?moneda(r.vencido):'—'}</p></div>
+        </div>
+        {r?.revision>0&&<div className="border-t border-line bg-gold-soft px-3 py-2 text-xs font-semibold text-gold">Cobros por verificar: {moneda(r.revision)}</div>}
+      </div>
+      {(r?.nVencidas>0||r?.proxima)&&<div className="space-y-2">
+        {r?.nVencidas>0&&<div className="flex items-center gap-2 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2.5 text-danger"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-5 w-5 shrink-0"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 9v5m0 3v1"/></svg><div><p className="text-sm font-bold">{r.nVencidas} {r.nVencidas===1?'cuota vencida':'cuotas vencidas'}</p><p className="text-xs">Hasta {r.atraso} días de atraso</p></div></div>}
+        {r?.proxima&&<div className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-paper px-3 py-2.5"><span className="text-xs font-semibold text-ink-soft">{r.venceHoy?'Vence hoy':'Próximo vencimiento'}</span><span className="text-sm font-bold text-ink">{fechaCorta(r.proxima)}</span></div>}
+      </div>}
+    </>}
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2"><div><p className="text-xs font-bold text-ink">Avance de pagos</p><p className="text-xs text-ink-soft">{pagadas} de {total} cuotas pagadas</p></div><span className="money text-lg font-extrabold text-brand">{progreso}%</span></div>
+      <div role="progressbar" aria-label="Cuotas pagadas" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progreso} className="h-2.5 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand" style={{width:progreso+'%'}}/></div>
+    </div>
+    <div className="rounded-xl border border-line bg-paper p-3">
+      <p className="mb-2 text-xs font-bold text-ink">Desglose del préstamo</p>
+      <div className="grid grid-cols-3 gap-2">{campo('Capital',moneda(capital))}{campo('Interés',p.montoInteres!=null?moneda(Number(p.montoInteres)):'—')}{campo('Seguro',moneda(Number(p.montoSeguro||0)))}</div>
+      {p.montoTotalAPagar!=null&&<div className="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-line pt-2"><span className="text-xs font-semibold text-ink-soft">Total pactado</span><span className="money text-base font-extrabold text-ink">{moneda(Number(p.montoTotalAPagar))}</span></div>}
+    </div>
     {cancelado&&p.fechaCompletado&&<p className="text-xs text-success">Cancelado: {fechaCorta(p.fechaCompletado)}</p>}
     {p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO&&p.motivoRechazoCredito&&<p className="rounded-lg bg-danger-soft p-2 text-xs text-danger">Motivo: {p.motivoRechazoCredito}</p>}
     {p.renovado&&p.prestamoRenovacionId&&<p className="text-xs text-ink-soft">Renovado en préstamo {numeroVisible(prestamos.find(x=>x.id===p.prestamoRenovacionId))}</p>}
     {p.prestamoOrigenId&&<p className="text-xs text-ink-soft">Renovación de {numeroVisible(prestamos.find(x=>x.id===p.prestamoOrigenId))}</p>}
-    <div className="rounded-xl bg-brand-soft py-2.5 text-center text-sm font-bold text-brand">{expandido?'Ocultar cronograma ⌃':'Ver cronograma ⌄'}</div>
+    <div className="flex items-center justify-center gap-2 rounded-xl border border-brand/20 bg-brand-soft py-3 text-center text-sm font-bold text-brand"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-5 w-5"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 4h3m4 0h3m-10 3h3"/></svg>{expandido?'Ocultar cronograma':'Ver cronograma de pagos'}<span aria-hidden="true">{expandido?'⌃':'⌄'}</span></div>
   </div>
 }
 
