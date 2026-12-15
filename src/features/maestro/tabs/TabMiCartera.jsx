@@ -1,144 +1,84 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { collection, getDocs } from 'firebase/firestore'
+import { db } from '../../../config/firebase'
 import { listarClientesPorComisionista } from '../../../services/clientesService'
+import { listarPrestamosPorComisionista } from '../../../services/prestamosService'
 import { useAuth } from '../../../context/AuthContext'
 import { EtiquetaEstadoCliente } from '../../shared/EtiquetaEstadoCliente'
+import { AvatarBusqueda } from '../../shared/AvatarBusqueda'
+import { VisorFoto } from '../../shared/VisorFoto'
 import { construirLinkWhatsapp } from '../../../utils/whatsapp'
-import { ESTADO_CLIENTE_STYLES } from '../../../models/prestamo'
+import { solicitudEstaAprobada } from '../../../models/prestamo'
+import { calcularResumenCuotas, diaFinanciero } from '../../comisionista/DetalleCliente'
 import { WhatsappIcon } from '../../shared/WhatsappIcon'
 import RegistroCliente from '../../comisionista/RegistroCliente'
-
-/**
- * El Maestro puede actuar como su propio comisionista: registrar
- * clientes y prestamos directo, sin pasar por la aprobacion de
- * "Solicitudes" (ver RegistroPrestamo.jsx, autoAprobar). Esta pestaña
- * es su "cartera propia" — el resto de clientes (de otros
- * comisionistas) se siguen viendo, de solo lectura, en la pestaña
- * "Clientes".
- */
-export default function TabMiCartera() {
-  const { usuarioAuth } = useAuth()
-  const [clientes, setClientes] = useState([])
-  const [busqueda, setBusqueda] = useState('')
-  const [cargando, setCargando] = useState(true)
-  const [error, setError] = useState(null)
-  const [modalNuevoCliente, setModalNuevoCliente] = useState(false)
-
-  async function cargar() {
-    if (!usuarioAuth?.uid) return
-    setCargando(true)
-    setError(null)
-    try {
-      const data = await listarClientesPorComisionista(usuarioAuth.uid)
-      // Orden alfabetico: mas facil de recorrer que el orden que devuelve
-      // Firestore, que no tiene relacion con cuando se registraron.
-      setClientes(
-        [...data].sort((a, b) =>
-          (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' })
-        )
-      )
-    } catch (err) {
-      console.error('[TabMiCartera]', err)
-      setError('No se pudieron cargar tus clientes.')
-    } finally {
-      setCargando(false)
-    }
+const dinero=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
+const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+export default function TabMiCartera(){
+ const {usuarioAuth}=useAuth()
+ const [clientes,setClientes]=useState([])
+ const [prestamos,setPrestamos]=useState([])
+ const [cronogramas,setCronogramas]=useState({})
+ const [busqueda,setBusqueda]=useState('')
+ const [cargando,setCargando]=useState(true)
+ const [error,setError]=useState(null)
+ const [modalNuevoCliente,setModalNuevoCliente]=useState(false)
+ const [foto,setFoto]=useState(null)
+ const [hoy,setHoy]=useState(()=>diaFinanciero(new Date()))
+ async function cargar(){
+  if(!usuarioAuth?.uid)return
+  setCargando(true);setError(null)
+  try{
+   const [cs,ps]=await Promise.all([listarClientesPorComisionista(usuarioAuth.uid),listarPrestamosPorComisionista(usuarioAuth.uid)])
+   setClientes([...cs].sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||''),'es',{sensitivity:'base'})))
+   setPrestamos(ps.filter(p=>solicitudEstaAprobada(p)&&!p.renovado))
+   setCronogramas({})
+  }catch(e){console.error(e);setError('No se pudo cargar tu cartera.')}
+  finally{setCargando(false)}
+ }
+ useEffect(()=>{cargar()},[usuarioAuth?.uid])
+ useEffect(()=>{const t=setInterval(()=>setHoy(diaFinanciero(new Date())),60000);return()=>clearInterval(t)},[])
+ useEffect(()=>{
+  let activo=true
+  async function leer(){
+   for(let i=0;i<prestamos.length;i+=10){
+    if(!activo)return
+    const bloque=await Promise.all(prestamos.slice(i,i+10).map(async p=>{try{const s=await getDocs(collection(db,'prestamos',p.id,'cuotas'));return [p.id,{cuotas:s.docs.map(d=>({id:d.id,...d.data()}))}]}catch{return [p.id,{error:true}]}}))
+    if(activo)setCronogramas(prev=>({...prev,...Object.fromEntries(bloque)}))
+   }
   }
-
-  useEffect(() => {
-    cargar()
-  }, [usuarioAuth?.uid])
-
-  const filtrados = clientes.filter((c) => {
-    const q = busqueda.trim().toLowerCase()
-    if (!q) return true
-    return c.nombre?.toLowerCase().includes(q) || c.dni?.includes(q)
-  })
-
-  return (
-    <div>
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-ink">Mi cartera propia ({clientes.length})</h2>
-        <button
-          type="button"
-          onClick={() => setModalNuevoCliente(true)}
-          className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white"
-        >
-          + Nuevo cliente
-        </button>
-      </div>
-
-      <p className="mb-4 text-xs text-ink-soft">
-        Aqui puedes registrar clientes y prestamos como si fueras un
-        comisionista mas. Tus prestamos quedan aprobados automaticamente
-        (no pasan por la pestaña "Solicitudes").
-      </p>
-
-      <input
-        type="search"
-        value={busqueda}
-        onChange={(e) => setBusqueda(e.target.value)}
-        placeholder="Buscar por nombre o DNI…"
-        className="mb-4 w-full rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-soft/60 outline-none focus-visible:border-brand"
-      />
-
-      {cargando && <p className="text-ink-soft">Cargando…</p>}
-      {error && <p className="text-danger">{error}</p>}
-
-      {!cargando && !error && clientes.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-line p-6 text-center text-ink-soft">
-          Todavia no registraste ningun cliente propio.
-        </div>
-      )}
-
-      {!cargando && !error && clientes.length > 0 && filtrados.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-line p-6 text-center text-ink-soft">
-          No se encontro ningun cliente con "{busqueda}".
-        </div>
-      )}
-
-      <ul className="space-y-3">
-        {filtrados.map((c) => (
-          <li key={c.id} className="flex items-center gap-2">
-            <Link
-              to={`/clientes/${c.id}`}
-              className={`flex flex-1 min-w-0 items-center justify-between rounded-2xl border border-line border-l-4 p-4 active:bg-paper transition-colors ${
-                ESTADO_CLIENTE_STYLES[c.estado]?.border || ''
-              } ${ESTADO_CLIENTE_STYLES[c.estado]?.bg || 'bg-surface'}`}
-            >
-              <div className="min-w-0">
-                <p className="font-medium text-ink truncate">{c.nombre}</p>
-                <p className="text-sm text-ink-soft">DNI {c.dni}</p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <EtiquetaEstadoCliente estado={c.estado} />
-                <span className="text-ink-soft text-lg">›</span>
-              </div>
-            </Link>
-            {construirLinkWhatsapp(c.telefono) && (
-              <a
-                href={construirLinkWhatsapp(c.telefono)}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Escribir a ${c.nombre} por WhatsApp`}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-success/30 bg-success-soft text-success active:scale-95 transition-transform"
-              >
-                <WhatsappIcon className="h-5 w-5" />
-              </a>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      {modalNuevoCliente && (
-        <RegistroCliente
-          onCerrar={() => setModalNuevoCliente(false)}
-          onGuardado={() => {
-            setModalNuevoCliente(false)
-            cargar()
-          }}
-        />
-      )}
-    </div>
-  )
+  leer();return()=>{activo=false}
+ },[prestamos])
+ const filas=clientes.map(c=>{
+  const propios=prestamos.filter(p=>p.clienteId===c.id)
+  const activos=propios.filter(p=>{const r=calcularResumenCuotas(p,cronogramas[p.id],hoy);return !(Number(p.totalCuotas)>0&&(r?.pagadas??Number(p.cuotasPagadas||0))>=Number(p.totalCuotas))})
+  const rs=activos.map(p=>calcularResumenCuotas(p,cronogramas[p.id],hoy)),ok=rs.every(Boolean)
+  return {c,activos:activos.length,saldo:ok?rs.reduce((s,r)=>s+r.saldo,0):null,vencidas:ok?rs.reduce((s,r)=>s+r.nVencidas,0):null}
+ })
+ const filtrados=filas.filter(({c})=>[c.nombre,c.dni,c.telefono].some(v=>normalizar(v).includes(normalizar(busqueda))))
+ const listo=!cargando&&!error&&filas.every(f=>f.saldo!==null)
+ return <section className="space-y-4">
+  <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-brand">Cartera del Maestro</p><h2 className="text-xl font-extrabold">Mis clientes</h2><p className="text-xs text-ink-soft">Registra clientes y préstamos directamente.</p></div><button type="button" onClick={()=>setModalNuevoCliente(true)} className="rounded-xl bg-brand px-4 py-3 text-sm font-bold text-white">+ Nuevo cliente</button></div>
+  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+   {[['Clientes registrados',cargando||error?'—':clientes.length],['Préstamos activos',listo?filas.reduce((s,f)=>s+f.activos,0):'—'],['Saldo pendiente',listo?dinero(filas.reduce((s,f)=>s+f.saldo,0)):'—']].map(([label,v])=><div key={label} className="rounded-xl border border-line bg-surface p-3"><p className="text-xs text-ink-soft">{label}</p><p className="money mt-1 text-lg font-extrabold text-brand">{v}</p></div>)}
+  </div>
+  <div className="rounded-xl border border-line bg-surface p-3"><label htmlFor="buscar-mi-cartera" className="mb-2 block text-sm font-bold">Buscar cliente</label><input id="buscar-mi-cartera" type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="w-full rounded-lg border border-line bg-paper p-3 text-sm"/></div>
+  {cargando?<p role="status" className="text-sm text-ink-soft">Cargando cartera…</p>:error?<p role="alert" className="text-sm text-danger">{error} <button type="button" onClick={cargar} className="underline">Reintentar</button></p>:<>
+   <p className="text-xs text-ink-soft">{filtrados.length} clientes encontrados</p>
+   {!filtrados.length&&<p className="rounded-xl border border-dashed border-line p-5 text-center text-sm text-ink-soft">{clientes.length?'No se encontraron clientes.':'Todavía no registraste clientes propios.'}</p>}
+   {!!filtrados.length&&<div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">{filtrados.map(({c,activos,saldo,vencidas})=>{
+    const whatsapp=construirLinkWhatsapp(c.telefono)
+    return <article key={c.id} className="fila-cliente-compacta p-4">
+      <div className="fila-cliente-identidad flex min-w-0 items-center gap-3"><AvatarBusqueda cliente={c} onVer={setFoto}/><Link to={'/clientes/'+c.id} className="min-w-0 flex-1"><p className="break-words font-bold text-ink">{c.nombre||'Sin nombre'}</p><EtiquetaEstadoCliente estado={c.estado}/></Link></div>
+      <div><p className="text-xs text-ink-soft">Saldo pendiente</p><p className="money font-bold text-brand">{saldo===null?'—':dinero(saldo)}</p></div>
+      <div><p className="text-xs text-ink-soft">Cuotas vencidas</p><p className={'font-bold '+(vencidas>0?'text-danger':'text-ink')}>{vencidas??'—'}</p></div>
+      <div><p className="text-xs text-ink-soft">Préstamos activos</p><p className="font-bold">{activos}</p></div>
+      <div className="fila-cliente-acciones flex flex-wrap gap-2"><Link to={'/clientes/'+c.id} className="flex-1 rounded-lg bg-brand px-3 py-2 text-center text-xs font-bold text-white">Ver ficha ›</Link>{whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 rounded-lg border border-success/20 bg-success-soft px-3 py-2 text-xs font-bold text-success"><WhatsappIcon className="h-4 w-4"/>WhatsApp</a>}</div>
+    </article>
+   })}</div>}
+  </>}
+  {foto&&<VisorFoto url={foto.url} titulo={foto.titulo} onCerrar={()=>setFoto(null)}/>}
+  {modalNuevoCliente&&<RegistroCliente onCerrar={()=>setModalNuevoCliente(false)} onGuardado={()=>{setModalNuevoCliente(false);cargar()}}/>}
+ </section>
 }
