@@ -122,3 +122,5 @@ html[data-vista="movil"] .contenido-adaptable { max-width: 672px; }
 .inicio-global { position:fixed; left:max(12px,env(safe-area-inset-left)); bottom:calc(12px + env(safe-area-inset-bottom)); z-index:35; display:flex; align-items:center; gap:6px; border:1px solid var(--color-line); border-radius:999px; background:var(--color-surface); color:var(--color-brand); padding:10px 14px; font-size:14px; font-weight:700; box-shadow:0 3px 15px #0002; cursor:pointer; }
 .inicio-global:hover { background:var(--color-brand-soft); }
 body:has(.inicio-global) { padding-bottom:72px; }
+
+@media(min-width:1000px){html:not([data-vista="movil"]) .cartera-comisionista-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));align-items:start}}

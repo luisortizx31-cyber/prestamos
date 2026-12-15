@@ -27,7 +27,7 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
   const [errores,setErrores]=useState({})
   const [intento,setIntento]=useState(0)
   const [hoy,setHoy]=useState(()=>dia(new Date()))
-  const [filtro,setFiltro]=useState('')
+  const [filtro,setFiltro]=useState(()=>soloCartera?'':new URLSearchParams(window.location.search).get('comisionista')||'')
   const [vista,setVista]=useState('general')
   const [fechaHistorial,setFechaHistorial]=useState(()=>dia(new Date()))
   const [busqueda,setBusqueda]=useState('')

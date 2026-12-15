@@ -853,7 +853,7 @@ function AlertaVencimientos({ prestamos, esMaestro, uid }) {
   </div>
 }
 
-function diaFinanciero(v){
+export function diaFinanciero(v){
   if(!v)return null
   if(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v
   const d=v?.toDate?v.toDate():new Date(v)
@@ -861,7 +861,7 @@ function diaFinanciero(v){
 }
 const moneda=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
 const fechaCorta=v=>diaFinanciero(v)?.split('-').reverse().join('/')||'—'
-function calcularResumenCuotas(p,datos,hoy){
+export function calcularResumenCuotas(p,datos,hoy){
   if(!datos?.cuotas||datos.error)return null
   const cuotas=datos.cuotas
   if(cuotas.length!==Number(p.totalCuotas))return null
@@ -905,7 +905,7 @@ function ResumenFinanciero({prestamos,cronogramas,hoy}){
     {listo&&total('nVencidas')>0&&<div className="rounded-xl border border-danger/30 bg-danger-soft p-3 text-danger"><p className="text-xs font-bold">⚠ Cuotas vencidas · {total('nVencidas')}</p><p className="money text-xl font-extrabold">{moneda(total('vencido'))}</p></div>}
   </div>
 }
-function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
+export function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
   const r=calcularResumenCuotas(p,datos,hoy)
   const aprobado=solicitudEstaAprobada(p)
   const cancelado=p.totalCuotas>0&&(r?r.pagadas:p.cuotasPagadas)>=p.totalCuotas

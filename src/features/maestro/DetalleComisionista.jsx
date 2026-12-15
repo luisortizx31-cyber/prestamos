@@ -1,8 +1,12 @@
+import { AvatarBusqueda } from '../shared/AvatarBusqueda'
+import { VisorFoto } from '../shared/VisorFoto'
+import { CabeceraFinanciera, calcularResumenCuotas, diaFinanciero } from '../comisionista/DetalleCliente'
+import { numeroVisible } from '../../services/numeracionPrestamos'
 import { FotoPerfilCliente } from '../shared/FotoPerfilCliente'
 import { subirFotoPerfilCliente } from '../../services/storageService'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { doc, getDoc, updateDoc } from 'firebase/firestore'
+import { doc, getDoc, updateDoc, collection, getDocs } from 'firebase/firestore'
 import { db } from '../../config/firebase'
 import { listarClientesPorComisionista } from '../../services/clientesService'
 import { listarPrestamosPorComisionista } from '../../services/prestamosService'
@@ -10,7 +14,6 @@ import { EtiquetaEstadoCliente } from '../shared/EtiquetaEstadoCliente'
 import {
   TIPO_CUOTA_LABELS,
   ESTADO_SOLICITUD,
-  ESTADO_CLIENTE_STYLES,
   solicitudEstaAprobada,
 } from '../../models/prestamo'
 import { construirLinkWhatsapp } from '../../utils/whatsapp'
@@ -25,7 +28,12 @@ export default function DetalleComisionista() {
   const [totales, setTotales] = useState({ prestado: 0, seguro: 0 })
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState(null)
-  const [vista, setVista] = useState('clientes') // 'clientes' | 'prestamos'
+  const [vista, setVista] = useState('clientes')
+  const [busqueda,setBusqueda]=useState('')
+  const [filtroPrestamo,setFiltroPrestamo]=useState('activos')
+  const [cronogramas,setCronogramas]=useState({})
+  const [foto,setFoto]=useState(null)
+  const [hoy,setHoy]=useState(()=>diaFinanciero(new Date()))
 
   async function cargar() {
     setCargando(true)
@@ -49,8 +57,8 @@ export default function DetalleComisionista() {
       )
       setPrestamos(listaPrestamos)
       setTotales({
-        prestado: listaPrestamos.reduce((acc, p) => acc + (p.montoPrestado || 0), 0),
-        seguro: listaPrestamos.reduce((acc, p) => acc + (p.montoSeguro || 0), 0),
+        prestado: listaPrestamos.filter(solicitudEstaAprobada).reduce((acc, p) => acc + (p.montoPrestado || 0), 0),
+        seguro: listaPrestamos.filter(solicitudEstaAprobada).reduce((acc, p) => acc + (p.montoSeguro || 0), 0),
       })
     } catch (err) {
       console.error('[DetalleComisionista]', err)
@@ -69,6 +77,35 @@ export default function DetalleComisionista() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [comisionistaId])
 
+  useEffect(()=>{
+    let vigente=true
+    setCronogramas({})
+    // Leer en grupos pequeños para no saturar el navegador.
+    async function leer(){
+      for(let i=0;i<prestamos.length;i+=10){
+        if(!vigente)return
+        const bloque=await Promise.all(prestamos.slice(i,i+10).map(async p=>{
+          try{const s=await getDocs(collection(db,'prestamos',p.id,'cuotas'));return [p.id,{cuotas:s.docs.map(d=>({id:d.id,...d.data()}))}]}catch{return [p.id,{error:true}]}
+        }))
+        if(vigente)setCronogramas(prev=>({...prev,...Object.fromEntries(bloque)}))
+      }
+    }
+    leer()
+    return ()=>{vigente=false}
+  },[prestamos])
+  useEffect(()=>{const t=setInterval(()=>setHoy(diaFinanciero(new Date())),60000);return ()=>clearInterval(t)},[])
+  const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+  const q=normalizar(busqueda)
+  const clientesFiltrados=clientes.filter(c=>[c.nombre,c.dni,c.telefono].some(v=>normalizar(v).includes(q)))
+  const clientesIds=new Set(clientesFiltrados.map(c=>c.id))
+  const activos=prestamos.filter(p=>esPrestamoActivo(p,cronogramas[p.id],hoy))
+  const pendientes=prestamos.filter(p=>p.estadoSolicitud===ESTADO_SOLICITUD.PENDIENTE)
+  const historial=prestamos.filter(p=>!activos.includes(p)&&!pendientes.includes(p))
+  const listaPrestamos=(filtroPrestamo==='activos'?activos:filtroPrestamo==='pendientes'?pendientes:historial.filter(p=>filtroPrestamo==='historial'||(filtroPrestamo==='renovados'?p.renovado:filtroPrestamo==='rechazados'?p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO:solicitudEstaAprobada(p)&&!p.renovado))).filter(p=>!q||clientesIds.has(p.clienteId)||normalizar(numeroVisible(p)).includes(q))
+  const totalActivos=activos.map(p=>calcularResumenCuotas(p,cronogramas[p.id],hoy))
+  const totalListo=totalActivos.every(Boolean)
+  const dinero=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
+  const sumar=(arr,k)=>arr.reduce((s,r)=>s+(r?.[k]||0),0)
   if (cargando) {
     return (
       <div className="flex min-h-screen items-center justify-center text-ink-soft">
@@ -82,7 +119,7 @@ export default function DetalleComisionista() {
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center">
         <p className="text-danger font-medium">{errorCarga}</p>
         <button
-          onClick={() => navigate(-1)}
+          onClick={() => navigate('/?vista=comisionistas',{replace:true})}
           className="rounded-lg border border-line px-4 py-2 text-sm text-ink-soft"
         >
           ← Volver
@@ -94,7 +131,7 @@ export default function DetalleComisionista() {
   return (
     <div className="min-h-screen bg-paper pb-10">
       <main className="contenido-adaptable mx-auto max-w-2xl p-4 space-y-4">
-        <button type="button" onClick={() => navigate(-1)} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">← Volver</button>
+        <button type="button" onClick={() => navigate('/?vista=comisionistas',{replace:true})} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">← Volver</button>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Comisionista</p>
@@ -125,217 +162,43 @@ export default function DetalleComisionista() {
             {[['DNI',comisionista?.dni],['Dirección',comisionista?.direccion],['Fecha de registro',comisionista?.creadoEn?.toDate ? comisionista.creadoEn.toDate().toLocaleDateString('es-PE') : null]].map(([label,valor])=><div key={label} className="flex items-start justify-between gap-3 py-2.5"><dt className="text-ink-soft">{label}</dt><dd className="min-w-0 break-words text-right font-bold text-ink">{valor || '—'}</dd></div>)}
           </dl>
         </section>
-        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
-          <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Resumen financiero</h2>
-        <div className="mb-6 grid grid-cols-2 gap-3">
-          <div className="rounded-2xl border border-line bg-surface p-4">
-            <p className="text-xs text-ink-soft">Total prestado</p>
-            <p className="money mt-1 text-xl font-semibold text-brand">
-              S/ {totales.prestado.toFixed(2)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-line bg-surface p-4">
-            <p className="text-xs text-ink-soft">Seguro acumulado</p>
-            <p className="money mt-1 text-xl font-semibold text-gold">
-              S/ {totales.seguro.toFixed(2)}
-            </p>
-          </div>
-        </div>
-
+        <section className="space-y-3">
+          <div className="rounded-2xl bg-brand p-5 text-white"><p className="text-xs font-bold text-white/80 uppercase tracking-wide">Saldo pendiente de la cartera activa</p><p className="money mt-1 text-3xl font-extrabold">{totalListo?dinero(sumar(totalActivos,'saldo')):'—'}</p>{!totalListo&&<p className="text-xs text-white/80">Consultando cronogramas o datos no disponibles.</p>}<div className="mt-3 grid grid-cols-2 gap-3 border-t border-white/20 pt-3"><div><p className="text-xs text-white/80">Clientes registrados</p><p className="text-xl font-bold">{clientes.length}</p></div><div><p className="text-xs text-white/80">Préstamos activos</p><p className="text-xl font-bold">{activos.length}</p></div></div></div>
+          <div className="grid grid-cols-2 gap-3">{[['Capital aprobado histórico',dinero(totales.prestado)],['Seguro pactado histórico',dinero(totales.seguro)],['Importe vencido actual',totalListo?dinero(sumar(totalActivos,'vencido')):'—'],['Cuotas vencidas',totalListo?sumar(totalActivos,'nVencidas'):'—']].map(([label,val])=><div key={label} className="rounded-xl border border-line bg-surface p-3"><p className="text-xs text-ink-soft">{label}</p><p className="money mt-1 text-lg font-extrabold text-brand">{val}</p></div>)}</div>
         </section>
-        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
-        <p className="mb-3 text-sm font-semibold text-ink">
-          {clientes.length} cliente{clientes.length !== 1 ? 's' : ''} ·{' '}
-          {prestamos.length} prestamo{prestamos.length !== 1 ? 's' : ''}
-        </p>
-
-        {/* Toggle de vista */}
-        <div className="mb-4 flex gap-2 rounded-xl bg-line/40 p-1">
-          <button
-            onClick={() => setVista('clientes')}
-            className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
-              vista === 'clientes' ? 'bg-brand text-white shadow-sm' : 'text-ink-soft'
-            }`}
-          >
-            Clientes
-          </button>
-          <button
-            onClick={() => setVista('prestamos')}
-            className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
-              vista === 'prestamos' ? 'bg-brand text-white shadow-sm' : 'text-ink-soft'
-            }`}
-          >
-            Prestamos
-          </button>
-        </div>
-
-        {vista === 'clientes' && (
-          <>
-            {clientes.length === 0 && (
-              <div className="rounded-2xl border border-dashed border-line p-8 text-center text-ink-soft">
-                Este comisionista todavia no tiene clientes registrados.
-              </div>
-            )}
-
-            <ul className="space-y-3">
-              {clientes.map((c) => (
-                <li key={c.id} className="flex items-center gap-2">
-                  <Link
-                    to={`/clientes/${c.id}`}
-                    className={`flex flex-1 min-w-0 items-center justify-between rounded-2xl border border-line border-l-4 p-4 active:bg-paper transition-colors ${
-                      ESTADO_CLIENTE_STYLES[c.estado]?.border || ''
-                    } ${ESTADO_CLIENTE_STYLES[c.estado]?.bg || 'bg-surface'}`}
-                  >
-                    <div className="min-w-0">
-                      <p className="font-medium text-ink truncate">{c.nombre}</p>
-                      <p className="text-sm text-ink-soft">DNI {c.dni}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <EtiquetaEstadoCliente estado={c.estado} />
-                      <span className="text-ink-soft text-lg">›</span>
-                    </div>
-                  </Link>
-                  {construirLinkWhatsapp(c.telefono) && (
-                    <a
-                      href={construirLinkWhatsapp(c.telefono)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Escribir a ${c.nombre} por WhatsApp`}
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-success/30 bg-success-soft text-success active:scale-95 transition-transform"
-                    >
-                      <WhatsappIcon className="h-5 w-5" />
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-
-        {vista === 'prestamos' && (
-          <PrestamosDelComisionista prestamos={prestamos} clientes={clientes} />
-        )}
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-extrabold">Cartera del comisionista</h2><p className="text-xs text-ink-soft">{clientes.length} clientes · {prestamos.length} préstamos registrados</p></div><button type="button" onClick={cargar} className="rounded-lg border border-line px-3 py-2 text-xs font-bold text-brand">Actualizar</button></div>
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-paper p-1">{[['clientes','Clientes'],['prestamos','Préstamos'],['cobranzas','Cobranzas']].map(([id,label])=><button key={id} type="button" aria-pressed={vista===id} onClick={()=>{setVista(id);setBusqueda('')}} className={'rounded-lg py-3 text-sm font-bold '+(vista===id?'bg-brand text-white':'text-ink-soft')}>{label}</button>)}</div>
+          {vista!=='cobranzas'&&<input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder={vista==='clientes'?'Buscar nombre, DNI o celular':'Buscar cliente o número de préstamo'} className="w-full rounded-xl border border-line bg-paper p-3 text-sm"/>}
+          {vista==='clientes'&&<>
+            <p className="text-xs text-ink-soft">{clientesFiltrados.length} clientes encontrados</p>
+            <div className="cartera-comisionista-grid grid gap-3">{clientesFiltrados.map(c=>{
+              const propios=activos.filter(p=>p.clienteId===c.id),rs=propios.map(p=>calcularResumenCuotas(p,cronogramas[p.id],hoy)),ok=rs.every(Boolean)
+              const whatsapp=construirLinkWhatsapp(c.telefono)
+              return <article key={c.id} className="rounded-xl border border-line bg-surface p-4 space-y-3">
+                <div className="flex items-center gap-3"><AvatarBusqueda cliente={c} onVer={setFoto}/><Link to={'/clientes/'+c.id} className="min-w-0 flex-1"><p className="break-words font-bold">{c.nombre||'Sin nombre'}</p><EtiquetaEstadoCliente estado={c.estado}/></Link></div>
+                <div className="grid grid-cols-2 gap-2 rounded-lg bg-paper p-3"><div><p className="text-xs text-ink-soft">Saldo pendiente</p><p className="money text-lg font-bold text-brand">{ok?dinero(sumar(rs,'saldo')):'—'}</p></div><div><p className="text-xs text-ink-soft">Cuotas vencidas</p><p className="font-bold text-danger">{ok?sumar(rs,'nVencidas'):'—'}</p></div></div>
+                <p className="text-xs text-ink-soft">{propios.length} préstamos activos</p>
+                <div className="flex gap-2"><Link to={'/clientes/'+c.id} className="flex-1 rounded-lg bg-brand-soft p-2 text-center text-xs font-bold text-brand">Ver ficha ›</Link>{whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 rounded-lg border border-success/20 bg-success-soft px-3 text-xs font-bold text-success"><WhatsappIcon className="h-4 w-4"/>WhatsApp</a>}</div>
+              </article>
+            })}</div>{!clientesFiltrados.length&&<p className="text-sm text-ink-soft">No se encontraron clientes.</p>}
+          </>}
+          {vista==='prestamos'&&<>
+            <div className="flex flex-wrap gap-2">{[['activos','Activos',activos.length],['pendientes','Por aprobar',pendientes.length],['historial','Historial',historial.length]].map(([id,label,n])=><button type="button" key={id} onClick={()=>setFiltroPrestamo(id)} className={'flex-1 rounded-lg border border-line py-2 text-xs font-bold '+((filtroPrestamo===id||(id==='historial'&&['cancelados','renovados','rechazados'].includes(filtroPrestamo)))?'bg-brand text-white':'bg-paper')}>{label} ({n})</button>)}</div>
+            {['historial','cancelados','renovados','rechazados'].includes(filtroPrestamo)&&<div className="flex flex-wrap gap-2">{[['historial','Todos'],['cancelados','Cancelados'],['renovados','Renovados'],['rechazados','Rechazados']].map(([id,label])=><button type="button" key={id} onClick={()=>setFiltroPrestamo(id)} className={'rounded-lg border border-line px-3 py-2 text-xs font-bold '+(filtroPrestamo===id?'bg-brand-soft text-brand':'bg-surface')}>{label}</button>)}</div>}
+            <div className="cartera-comisionista-grid grid gap-3">{listaPrestamos.slice().sort((a,b)=>(calcularResumenCuotas(b,cronogramas[b.id],hoy)?.atraso||0)-(calcularResumenCuotas(a,cronogramas[a.id],hoy)?.atraso||0)).map(p=><article key={p.id} className="min-w-0 rounded-2xl border border-line bg-surface p-4 space-y-3"><Link to={'/clientes/'+p.clienteId} className="block break-words text-sm font-bold text-brand">{clientes.find(c=>c.id===p.clienteId)?.nombre||'Cliente'} ›</Link><Link to={'/prestamos/'+p.id+'/cuotas'} className="block"><CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={hoy} expandido={false}/></Link></article>)}</div>
+            {!listaPrestamos.length&&<p className="text-sm text-ink-soft">No hay préstamos en esta categoría.</p>}
+          </>}
+          {vista==='cobranzas'&&<div className="rounded-xl bg-paper p-4 space-y-2"><p className="font-bold">Cobranzas de esta cartera</p><p className="text-xs text-ink-soft">Consulta vencimientos y prepara recordatorios desde el centro de cobranzas del Maestro.</p><Link to={'/?vista=vencimientos&comisionista='+encodeURIComponent(comisionistaId)} className="block rounded-lg bg-brand p-3 text-center text-sm font-bold text-white">Abrir centro de cobranzas ›</Link></div>}
         </section>
+        {foto&&<VisorFoto url={foto.url} titulo={foto.titulo} onCerrar={()=>setFoto(null)}/>}
       </main>
     </div>
   )
 }
 
-// Vigente = aprobado, no renovado, y todavia no terminado de pagar.
-// Cualquier otra cosa (pendiente de aprobacion, rechazado, renovado,
-// o ya cancelado) ya no esta "activo" y se manda a la seccion gris.
-function esPrestamoActivo(p) {
-  const pagadas = p.cuotasPagadas || 0
-  const total = p.totalCuotas || 0
-  const completado = pagadas === total && total > 0
-  return solicitudEstaAprobada(p) && !p.renovado && !completado
-}
-
-function PrestamosDelComisionista({ prestamos, clientes }) {
-  // Mapa clienteId -> nombre, construido a partir de los clientes ya
-  // cargados (evita hacer una lectura extra por cada prestamo).
-  const nombrePorCliente = clientes.reduce((acc, c) => {
-    acc[c.id] = c.nombre
-    return acc
-  }, {})
-
-  if (prestamos.length === 0) {
-    return (
-      <div className="rounded-2xl border border-dashed border-line p-8 text-center text-ink-soft">
-        Este comisionista todavia no tiene prestamos registrados.
-      </div>
-    )
-  }
-
-  const activos = prestamos.filter(esPrestamoActivo)
-  const noVigentes = prestamos.filter((p) => !esPrestamoActivo(p))
-
-  return (
-    <>
-      {activos.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-ink-soft">
-          Este comisionista no tiene prestamos activos ahora mismo.
-        </div>
-      )}
-
-      {activos.length > 0 && (
-        <ul className="space-y-3">
-          {activos.map((p) => (
-            <TarjetaPrestamo key={p.id} prestamo={p} nombreCliente={nombrePorCliente[p.clienteId]} />
-          ))}
-        </ul>
-      )}
-
-      {noVigentes.length > 0 && (
-        <>
-          <p className="mt-6 mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">
-            No vigentes ({noVigentes.length})
-          </p>
-          {/* grayscale fuerza gris incluso en los badges de color (gold,
-              danger, success) — asi quedan claramente fuera de foco
-              frente a los prestamos activos de arriba. */}
-          <ul className="space-y-3 opacity-70 grayscale">
-            {noVigentes.map((p) => (
-              <TarjetaPrestamo key={p.id} prestamo={p} nombreCliente={nombrePorCliente[p.clienteId]} />
-            ))}
-          </ul>
-        </>
-      )}
-    </>
-  )
-}
-
-function TarjetaPrestamo({ prestamo: p, nombreCliente }) {
-  const pagadas = p.cuotasPagadas || 0
-  const total = p.totalCuotas || 0
-  const progreso = total > 0 ? Math.round((pagadas / total) * 100) : 0
-  const completado = pagadas === total && total > 0
-
-  const badge =
-    p.estadoSolicitud === ESTADO_SOLICITUD.PENDIENTE
-      ? { texto: 'Pendiente', clase: 'bg-gold-soft text-gold' }
-      : p.estadoSolicitud === ESTADO_SOLICITUD.RECHAZADO
-      ? { texto: 'Rechazado', clase: 'bg-danger-soft text-danger' }
-      : p.renovado
-      ? { texto: 'Renovado', clase: 'bg-line text-ink-soft' }
-      : completado
-      ? { texto: 'Cancelado', clase: 'bg-success-soft text-success' }
-      : { texto: 'Activo', clase: 'bg-warning-soft text-warning' }
-
-  return (
-    <li>
-      <Link
-        to={`/prestamos/${p.id}/cuotas`}
-        className="block rounded-2xl border border-line bg-surface p-4 active:bg-paper transition-colors"
-      >
-        <div className="flex items-start justify-between mb-2">
-          <div>
-            <p className="font-medium text-ink">{nombreCliente || 'Cliente'}</p>
-            <p className="money text-lg font-bold text-ink">
-              S/ {(p.montoPrestado || 0).toFixed(2)}
-            </p>
-            <p className="text-xs text-ink-soft mt-0.5">
-              {TIPO_CUOTA_LABELS[p.tipoCuota]} · {p.tasaInteres}% interes
-            </p>
-          </div>
-          <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${badge.clase}`}>
-            {badge.texto}
-          </span>
-        </div>
-
-        <div className="space-y-1">
-          <div className="flex justify-between text-xs text-ink-soft">
-            <span>{pagadas}/{total} cuotas pagadas</span>
-            <span>{progreso}%</span>
-          </div>
-          <div className="h-2 w-full rounded-full bg-line overflow-hidden">
-            <div
-              className="h-full rounded-full bg-brand transition-all"
-              style={{ width: `${progreso}%` }}
-            />
-          </div>
-        </div>
-      </Link>
-    </li>
-  )
+function esPrestamoActivo(p,datos,hoy){
+  const r=calcularResumenCuotas(p,datos,hoy)
+  const total=Number(p.totalCuotas||0)
+  return solicitudEstaAprobada(p)&&!p.renovado&&!(total>0&&(r?r.pagadas:Number(p.cuotasPagadas||0))>=total)
 }
