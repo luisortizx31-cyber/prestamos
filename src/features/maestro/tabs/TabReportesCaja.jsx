@@ -25,6 +25,10 @@ export default function TabReportesCaja() {
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState(null)
   const [vista, setVista] = useState('resumen')
+  const [periodo,setPeriodo]=useState('hoy')
+  const [filtroComisionista,setFiltroComisionista]=useState('')
+  const [filtroMetodo,setFiltroMetodo]=useState('todos')
+  const [limite,setLimite]=useState(30)
 
   const hoy = new Date()
   const [mesSeleccionado, setMesSeleccionado] = useState({
@@ -51,7 +55,7 @@ export default function TabReportesCaja() {
       // otro total (ver solicitudEstaAprobada en models/prestamo.js).
       const prestamos = prestamosSinFiltrar.filter(solicitudEstaAprobada)
 
-      const cuotasPagadas = snapCuotasPagadas.docs.map((d) => d.data())
+      const cuotasPagadas = snapCuotasPagadas.docs.map(d=>({...d.data(),prestamoId:d.ref.parent.parent.id})).filter(q=>prestamos.some(p=>p.id===q.prestamoId))
       // Solo las aprobadas por el Maestro cuentan para la caja — las
       // que siguen pendientes de revision (ver ConciliacionCaja.jsx)
       // todavia no movieron nada de verdad.
@@ -61,7 +65,7 @@ export default function TabReportesCaja() {
         nombresComisionista[d.id] = d.data().nombre
       })
 
-      setRawData({ prestamos, cuotasPagadas })
+      setRawData({ prestamos, cuotasPagadas, recalendarizaciones, nombresComisionista })
 
       // Totales globales
       const totalPrestado = prestamos.reduce((acc, p) => acc + (p.montoPrestado || 0), 0)
@@ -149,8 +153,12 @@ export default function TabReportesCaja() {
       const snapPendientes = await getDocs(
         query(collectionGroup(db, 'cuotas'), where('estado', '==', ESTADO_CUOTA.PENDIENTE))
       )
+      const activosIds=new Set(prestamos.filter(p=>!p.renovado&&!(p.totalCuotas>0&&p.cuotasPagadas>=p.totalCuotas)).map(p=>p.id))
+      const pendientes=snapPendientes.docs.map(d=>({...d.data(),prestamoId:d.ref.parent.parent.id})).filter(q=>activosIds.has(q.prestamoId))
+      setRawData(prev=>({...prev,pendientes}))
       const masAntiguaPorCliente = {}
       snapPendientes.docs.forEach((d) => {
+        if(!activosIds.has(d.ref.parent.parent.id))return
         const cuota = d.data()
         const fechaVenc = aFechaJS(cuota.fechaVencimiento)
         if (!fechaVenc || fechaVenc > limiteRiesgo) return
@@ -268,147 +276,8 @@ export default function TabReportesCaja() {
 
   return (
     <div className="space-y-6">
-      <Link
-        to="/conciliacion"
-        className="flex items-center justify-between rounded-2xl bg-gold p-4 text-white active:scale-[0.99] transition-transform"
-      >
-        <div>
-          <p className="text-xs uppercase tracking-wide text-white/70">Caja</p>
-          <p className="font-semibold">Conciliacion de cobros por verificar</p>
-        </div>
-        <span className="text-xl">→</span>
-      </Link>
-
-      {/* Sub-pestañas */}
-      <div className="flex gap-2 rounded-xl bg-line/40 p-1">
-        {[
-          { id: 'resumen', label: 'Resumen' },
-          { id: 'comision', label: 'Comision' },
-          { id: 'riesgosos', label: 'Riesgosos' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setVista(t.id)}
-            className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
-              vista === t.id ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {vista === 'resumen' && (
-        <>
-          {/* HOY */}
-          <section>
-            <h2 className="mb-3 text-sm font-semibold text-ink">Hoy</h2>
-            <div className="grid grid-cols-2 gap-3">
-              <Tarjeta
-                label="Prestado"
-                valor={resumen.prestadoHoy}
-                sub={`${resumen.prestamosHoy} préstamo${resumen.prestamosHoy !== 1 ? 's' : ''}`}
-                color="text-brand"
-                bg="bg-brand-soft border-brand/20"
-              />
-              <Tarjeta
-                label="Cobrado"
-                valor={resumen.cobradoHoy}
-                sub={`${resumen.cuotasHoy} cuota${resumen.cuotasHoy !== 1 ? 's' : ''}`}
-                color="text-success"
-                bg="bg-success-soft border-success/20"
-              />
-            </div>
-            {resumen.interesRecalendarizadoHoy > 0 && (
-              <div className="mt-3">
-                <Tarjeta
-                  label="Interes cobrado (recalendarizaciones)"
-                  valor={resumen.interesRecalendarizadoHoy}
-                  sub="Solo interes — el capital no se movio"
-                  color="text-gold"
-                  bg="bg-gold-soft border-gold/20"
-                />
-              </div>
-            )}
-          </section>
-
-          {/* SELECTOR DE MES */}
-          <section>
-            <div className="mb-3 flex items-center justify-between rounded-xl border border-line bg-surface px-3 py-2">
-              <button
-                onClick={irMesAnterior}
-                className="px-2 py-1 text-lg text-ink-soft active:text-ink"
-              >
-                ‹
-              </button>
-              <span className="text-sm font-semibold text-ink">{labelMesMayus}</span>
-              <button
-                onClick={irMesSiguiente}
-                disabled={esMesActual}
-                className="px-2 py-1 text-lg text-ink-soft disabled:opacity-25 active:text-ink"
-              >
-                ›
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Tarjeta
-                label="Prestado"
-                valor={statsMes.prestadoMes}
-                sub={`${statsMes.prestamosNuevos} préstamo${statsMes.prestamosNuevos !== 1 ? 's' : ''}`}
-                color="text-brand"
-                bg="bg-brand-soft border-brand/20"
-              />
-              <Tarjeta
-                label="Cobrado"
-                valor={statsMes.cobradoMes}
-                sub={`${statsMes.cuotasCobradas} cuota${statsMes.cuotasCobradas !== 1 ? 's' : ''}`}
-                color="text-success"
-                bg="bg-success-soft border-success/20"
-              />
-            </div>
-          </section>
-
-          {/* TOTALES GLOBALES */}
-          <section>
-            <h2 className="mb-3 text-sm font-semibold text-ink">Totales globales</h2>
-            <div className="grid grid-cols-2 gap-3">
-              <Tarjeta label="Total prestado" valor={resumen.totalPrestado} color="text-brand" bg="bg-brand-soft border-brand/20" />
-              <Tarjeta label="Total cobrado" valor={resumen.totalCobrado} color="text-success" bg="bg-success-soft border-success/20" />
-              <Tarjeta label="Pendiente de cobro" valor={resumen.totalPendienteCobro} color="text-warning" bg="bg-warning-soft border-warning/20" />
-              <Tarjeta label="Seguro acumulado" valor={resumen.totalSeguro} color="text-gold" bg="bg-gold-soft border-gold/20" />
-              <Tarjeta
-                label="Interes por recalendarizaciones"
-                valor={resumen.totalInteresRecalendarizado}
-                color="text-gold"
-                bg="bg-gold-soft border-gold/20"
-              />
-            </div>
-          </section>
-
-          <div className="rounded-2xl border border-line bg-surface p-5">
-            <h2 className="mb-3 text-sm font-semibold text-ink">Cobrado por metodo de pago</h2>
-            <div className="space-y-2">
-              <FilaMetodo emoji="📱" label="Yape" valor={resumen.cobradoYape} />
-              <FilaMetodo emoji="💵" label="Efectivo" valor={resumen.cobradoEfectivo} />
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-line bg-surface p-5">
-            <h2 className="mb-3 text-sm font-semibold text-ink">Cuotas</h2>
-            <div className="flex justify-between text-sm">
-              <span className="text-ink-soft">Pagadas / esperadas</span>
-              <span className="font-medium text-ink">
-                {resumen.totalCuotasPagadasCount} / {resumen.totalCuotasEsperadas}
-              </span>
-            </div>
-            <div className="mt-2 flex justify-between text-sm">
-              <span className="text-ink-soft">Prestamos totales</span>
-              <span className="font-medium text-ink">{resumen.cantidadPrestamos}</span>
-            </div>
-          </div>
-        </>
-      )}
-
+      {vista!=='resumen'&&<button type="button" onClick={()=>setVista('resumen')} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-brand">← Centro financiero</button>}
+      {(vista==='resumen'||vista==='movimientos'||vista==='rendimiento'||vista==='rentabilidad'||vista==='reportes')&&<CentroFinanciero datos={rawData} vista={vista} setVista={setVista} periodo={periodo} setPeriodo={setPeriodo} mes={mesSeleccionado} labelMes={labelMesMayus} anterior={irMesAnterior} siguiente={irMesSiguiente} esMesActual={esMesActual} filtro={filtroComisionista} setFiltro={setFiltroComisionista} metodo={filtroMetodo} setMetodo={setFiltroMetodo} limite={limite} setLimite={setLimite} riesgosos={riesgosos.length} comisiones={comisiones} actualizar={cargar}/>}
       {vista === 'comision' && (
         <section>
           <div className="mb-3 flex items-center justify-between">
@@ -633,4 +502,43 @@ function FilaMetodo({ emoji, label, valor }) {
       <span className="money text-sm font-semibold text-ink">S/ {valor.toFixed(2)}</span>
     </div>
   )
+}
+
+const dinero=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
+const diaLima=v=>{const d=aFechaJS(v);return d&&Number.isFinite(d.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'}).format(d):''}
+const suma=(arr,k)=>arr.reduce((s,x)=>s+(Number(x[k])||0),0)
+function CentroFinanciero({datos,vista,setVista,periodo,setPeriodo,mes,labelMes,anterior,siguiente,esMesActual,filtro,setFiltro,metodo,setMetodo,limite,setLimite,riesgosos,comisiones,actualizar}){
+  const hoy=diaLima(new Date())
+  const mesClave=mes.year+'-'+String(mes.month+1).padStart(2,'0')
+  const enPeriodo=v=>periodo==='total'||(periodo==='hoy'?diaLima(v)===hoy:diaLima(v).startsWith(mesClave))
+  const propios=x=>!filtro||x.comisionistaId===filtro
+  const prestamos=datos.prestamos.filter(propios)
+  const aprobados=prestamos.filter(p=>enPeriodo(p.fechaAprobacionCredito||p.creadoEn))
+  const cuotas=datos.cuotasPagadas.filter(propios).filter(q=>enPeriodo(q.fechaAprobacion))
+  const intereses=(datos.recalendarizaciones||[]).filter(propios).filter(r=>enPeriodo(r.fechaAprobacion))
+  const desembolsos=aprobados.map(p=>({...p,importe:p.prestamoOrigenId?(p.montoEntregadoNuevo==null?null:Number(p.montoEntregadoNuevo)):Number(p.montoPrestado||0)}))
+  const faltaDesembolso=desembolsos.some(p=>p.importe===null)
+  const cobrado=suma(cuotas,'monto'),interes=suma(intereses,'montoInteresPagado'),prestado=suma(desembolsos,'importe')
+  const pendiente=(datos.pendientes||[]).filter(propios)
+  const vencido=pendiente.filter(q=>diaLima(q.fechaVencimiento)&&diaLima(q.fechaVencimiento)<hoy).reduce((s,q)=>s+Math.max(0,Number(q.monto||0)-Number(q.montoPagado||0)),0)
+  const nombres=datos.nombresComisionista||{}
+  const ids=[...new Set(datos.prestamos.map(p=>p.comisionistaId).filter(Boolean))]
+  const nombre=id=>nombres[id]||'Maestro / cartera propia'
+  const filas=[...desembolsos.map(p=>({tipo:'Desembolso registrado',fecha:p.fechaAprobacionCredito||p.creadoEn,importe:p.importe,comisionistaId:p.comisionistaId,prestamoId:p.id,metodo:'—'})),...cuotas.map(q=>({tipo:'Cuota completada',fecha:q.fechaAprobacion,importe:q.monto,comisionistaId:q.comisionistaId,prestamoId:q.prestamoId,metodo:q.metodoPago||'No registrado'})),...intereses.map(r=>({tipo:'Interés por recalendarización',fecha:r.fechaAprobacion,importe:r.montoInteresPagado,comisionistaId:r.comisionistaId,prestamoId:r.prestamoId,metodo:r.metodoPago||'No registrado'}))].filter(r=>metodo==='todos'||r.metodo===metodo).sort((a,b)=>(aFechaJS(b.fecha)?.getTime()||0)-(aFechaJS(a.fecha)?.getTime()||0))
+  const modulos=[['movimientos','↔','Movimientos registrados','Desembolsos, cuotas e intereses'],['comision','👥','Comisiones','Liquidaciones pendientes'],['riesgosos','⚠','Cartera en riesgo','Clientes con más de 4 meses de atraso'],['rendimiento','▥','Por comisionista','Comparar actividad de las carteras'],['rentabilidad','%','Intereses y seguros','Importes registrados y límites del cálculo'],['reportes','▤','Reportes','Exportar movimientos en Excel o imprimir']]
+  return <div className="space-y-4">
+    <header className="flex items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-widest text-brand">Préstamos Jhairo</p><h2 className="text-xl font-extrabold text-ink">{vista==='resumen'?'Centro financiero':modulos.find(m=>m[0]===vista)?.[2]}</h2></div><button type="button" onClick={actualizar} className="rounded-lg border border-line bg-surface px-3 py-2 text-xs font-semibold text-brand">Actualizar</button></header>
+    <div className="flex gap-1 rounded-xl border border-line bg-surface p-1">{[['hoy','Hoy'],['mes','Por mes'],['total','Histórico']].map(([id,label])=><button type="button" key={id} aria-pressed={periodo===id} onClick={()=>{setPeriodo(id);setLimite(30)}} className={'flex-1 rounded-lg py-2 text-xs font-bold '+(periodo===id?'bg-brand text-white':'text-ink-soft')}>{label}</button>)}</div>
+    {periodo==='mes'&&<div className="flex items-center justify-between rounded-xl border border-line bg-surface p-2"><button type="button" aria-label="Mes anterior" onClick={anterior} className="px-3 py-2">‹</button><span className="text-sm font-bold">{labelMes}</span><button type="button" aria-label="Mes siguiente" disabled={esMesActual} onClick={siguiente} className="px-3 py-2 disabled:opacity-30">›</button></div>}
+    <select aria-label="Filtrar comisionista" value={filtro} onChange={e=>{setFiltro(e.target.value);setLimite(30)}} className="w-full rounded-xl border border-line bg-surface p-3 text-sm"><option value="">Toda la cartera</option>{ids.map(id=><option key={id} value={id}>{nombre(id)}</option>)}</select>
+    {vista==='resumen'&&<>
+      <div className="rounded-2xl bg-brand p-4 text-white"><p className="text-xs font-bold uppercase tracking-wider text-white/80">Cuotas completadas · importe registrado</p><p className="money mt-1 text-3xl font-extrabold">{dinero(cobrado)}</p><p className="text-xs text-white/80">{cuotas.length} cuotas</p><div className="mt-3 border-t border-white/20 pt-3"><p className="text-xs text-white/80">Desembolsos registrados</p><p className="money text-xl font-bold">{faltaDesembolso?'Incompleto':dinero(prestado)}</p><p className="text-xs text-white/80">{aprobados.length} préstamos aprobados</p></div></div>
+      <div className="rounded-xl border border-line bg-surface p-4 space-y-3"><h3 className="font-bold">Indicadores</h3><FilaMetodo emoji="%" label="Interés por recalendarización" valor={interes}/><FilaMetodo emoji="⚠" label="Saldo vencido pendiente actual" valor={vencido}/><p className="text-xs text-ink-soft">El saldo vencido corresponde a hoy, independientemente del período elegido. Los abonos antiguos no tienen un historial individual completo; estos importes no equivalen al saldo de caja ni a la ganancia.</p></div>
+      <Link to="/conciliacion" className="flex items-center justify-between rounded-xl border border-gold/30 bg-gold-soft p-4"><div><p className="font-bold text-gold">Conciliación de caja</p><p className="text-xs text-ink-soft">Revisar cobros por verificar</p></div><span>›</span></Link>
+      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">{modulos.map(([id,icon,titulo,sub])=><button type="button" key={id} onClick={()=>{setVista(id);setLimite(30);setMetodo('todos')}} className="flex w-full items-center gap-3 p-4 text-left"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-paper text-lg text-brand">{icon}</span><span className="min-w-0 flex-1"><span className="block text-sm font-bold">{titulo}</span><span className="block text-xs text-ink-soft">{sub}</span></span><span className="text-xs text-brand">{id==='riesgosos'?riesgosos:id==='comision'?comisiones.length:''} ›</span></button>)}</div>
+    </>}
+    {vista==='rentabilidad'&&<div className="rounded-2xl border border-line bg-surface p-4 space-y-4"><FilaMetodo emoji="%" label="Interés de recalendarizaciones aprobado" valor={interes}/><FilaMetodo emoji="·" label="Interés pactado en préstamos aprobados" valor={suma(aprobados,'montoInteres')}/><FilaMetodo emoji="·" label="Seguro pactado" valor={suma(aprobados,'montoSeguro')}/><p className="text-xs text-ink-soft">Los intereses y seguros pactados no son necesariamente cobrados. No se calcula ganancia neta hasta contar con movimientos de abonos, capital, intereses y gastos completos.</p></div>}
+    {vista==='rendimiento'&&<div className="space-y-3">{ids.filter(id=>!filtro||id===filtro).map(id=>{const d=desembolsos.filter(p=>p.comisionistaId===id),q=cuotas.filter(p=>p.comisionistaId===id);return <section key={id} className="rounded-xl border border-line bg-surface p-4 space-y-2"><h3 className="font-bold">{nombre(id)}</h3><p className="text-xs text-ink-soft">{d.length} préstamos · {q.length} cuotas completadas</p><div className="grid grid-cols-2 gap-2"><div><p className="text-xs text-ink-soft">Desembolso registrado</p><p className="font-bold text-brand">{d.some(p=>p.importe===null)?'Incompleto':dinero(suma(d,'importe'))}</p></div><div><p className="text-xs text-ink-soft">Cuotas completadas</p><p className="font-bold text-success">{dinero(suma(q,'monto'))}</p></div></div></section>})}</div>}
+    {(vista==='movimientos'||vista==='reportes')&&<><div className="rounded-xl border border-line bg-surface p-3 space-y-3"><label className="block text-xs text-ink-soft">Medio de pago<select value={metodo} onChange={e=>{setMetodo(e.target.value);setLimite(30)}} className="mt-1 w-full rounded-lg border border-line bg-paper p-2"><option value="todos">Todos</option><option value={METODO_PAGO.YAPE}>Yape</option><option value={METODO_PAGO.EFECTIVO}>Efectivo</option></select></label><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs">{filas.length} registros</p><BotonExportarExcel nombreArchivo="movimientos_registrados" nombreHoja="Movimientos" label="Excel" columnas={[{header:'Tipo',key:'tipo',width:32},{header:'Fecha',key:'fechaTexto',width:15},{header:'Importe registrado',key:'importe',width:20},{header:'Comisionista',key:'nombre',width:25},{header:'Método registrado',key:'metodo',width:18}]} filas={filas.map(r=>({...r,fechaTexto:diaLima(r.fecha),nombre:nombre(r.comisionistaId)}))}/><button type="button" onClick={()=>window.print()} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Imprimir / PDF</button></div><p className="text-xs text-ink-soft">Registro de cuotas completadas (no de cada abono), desembolsos e intereses de recalendarización. El método mostrado es el último registrado en la cuota, no necesariamente el de todos los abonos.</p></div><div className="divide-y divide-line rounded-xl border border-line bg-surface">{filas.slice(0,limite).map((r,i)=><div key={i} className="flex items-center justify-between gap-2 p-3"><div className="min-w-0"><p className="text-sm font-semibold">{r.tipo}</p><p className="text-xs text-ink-soft">{diaLima(r.fecha)||'Sin fecha'} · {nombre(r.comisionistaId)}</p><p className="text-xs text-ink-soft">{r.metodo}</p></div><span className={'money text-sm font-bold '+(r.tipo==='Desembolso registrado'?'text-ink':'text-success')}>{r.importe==null?'Sin dato':dinero(Number(r.importe))}</span></div>)}{!filas.length&&<p className="p-4 text-center text-xs text-ink-soft">No hay registros para este filtro.</p>}</div>{filas.length>limite&&<button type="button" onClick={()=>setLimite(n=>n+30)} className="w-full rounded-xl border border-line bg-surface p-3 text-sm font-bold text-brand">Ver más</button>}</>}
+  </div>
 }
