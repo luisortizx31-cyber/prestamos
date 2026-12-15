@@ -199,7 +199,7 @@ export default function DetalleCliente() {
   function cambiarVista(id){setPrestamoExpandido(null);setVistaPrestamos(id);setFiltroHistorial('todos');setBuscarHistorial('')}
 
   return (
-    <div className="min-h-screen bg-paper pb-16">
+    <div className="min-h-screen bg-paper pb-28">
       <div className="contenido-adaptable mx-auto max-w-2xl p-4 space-y-4">
         <div className="flex justify-end"><PreferenciasPantalla compacto/></div>
         <button type="button" onClick={() => {
@@ -264,15 +264,7 @@ export default function DetalleCliente() {
         {/* Cabecera de préstamos */}
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-ink">Préstamos ({prestamos.length})</h2>
-          {esPropietario && puedeAgregarNuevo && (
-            <button
-              type="button"
-              onClick={() => setModalPrestamo({ modo: 'nuevo' })}
-              className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white"
-            >
-              + Nuevo prestamo
-            </button>
-          )}
+
         </div>
 
         {esPropietario && prestamosVigentes.length > 0 && (
@@ -380,6 +372,15 @@ export default function DetalleCliente() {
         </section>
         </>}
       </div>
+
+      {esPropietario && puedeAgregarNuevo && !modalPrestamo && !modalEditarCliente && !cuotaActiva && !recalendarizacionActiva && !confirmacionPendiente && (
+        <button type="button" onClick={() => setModalPrestamo({ modo: 'nuevo' })}
+          className="fixed z-35 inline-flex items-center gap-2 rounded-full border border-white/20 bg-brand px-5 py-3.5 text-sm font-bold text-white shadow-xl shadow-black/20 hover:bg-brand-dark active:scale-95"
+          style={{right:'max(16px, env(safe-area-inset-right))',bottom:'calc(12px + env(safe-area-inset-bottom))'}}
+          aria-label="Registrar nuevo préstamo para este cliente">
+          <span aria-hidden="true" className="text-xl leading-none">+</span> Nuevo préstamo
+        </button>
+      )}
 
       {cuotaActiva && (
         <ModalCobro
