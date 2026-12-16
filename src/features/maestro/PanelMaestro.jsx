@@ -95,7 +95,6 @@ function BuscadorGlobalClientes({ maestroId }) {
           className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none" />
         {texto && <button type="button" aria-label="Limpiar búsqueda" onClick={()=>{setTexto('');setLimite(20)}} className="text-ink-soft px-1">✕</button>}
       </div>
-      {!buscar && <p className="mt-2 text-xs text-ink-soft">Busca en todos los comisionistas y en tu cartera. Selecciona al cliente para consultar su ficha o registrar un préstamo.</p>}
       {buscar && error && <div role="alert" className="mt-3 text-sm text-danger">No se pudo cargar la cartera. <button type="button" onClick={()=>{setError(false);setIntento(n=>n+1)}} className="underline">Reintentar</button></div>}
       {buscar && !error && !datos && <p role="status" className="mt-3 text-sm text-ink-soft">Buscando clientes…</p>}
       {buscar && datos && !error && <>
