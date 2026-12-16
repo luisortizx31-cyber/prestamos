@@ -165,7 +165,7 @@ export async function aprobarRecalendarizacion(recalId) {
       : new Date(datos.fechaVencimiento)
     const nuevaFecha = new Date(fechaBase)
     nuevaFecha.setDate(nuevaFecha.getDate() + diasDesplazar)
-    batch.update(cuotaDoc.ref, { fechaVencimiento: nuevaFecha })
+    batch.update(cuotaDoc.ref, { fechaVencimiento: nuevaFecha, ...(!datos.fechaVencimientoOriginal&&!prestamo.vecesRecalendarizado?{fechaVencimientoOriginal:datos.fechaVencimiento}:{}) })
   })
 
   batch.update(doc(db, 'prestamos', recal.prestamoId, 'cuotas', recal.cuotaId), {

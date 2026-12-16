@@ -43,6 +43,8 @@ export default function DetalleCliente() {
   const navigate = useNavigate()
   const location = useLocation()
   const { esMaestro } = useRole()
+  const pantallaHistorial = new URLSearchParams(location.search).get('seccion') === 'historial-pagos'
+  function abrirHistorialPagos(){const params=new URLSearchParams(location.search);params.set('seccion','historial-pagos');params.delete('prestamo');navigate({pathname:location.pathname,search:'?'+params.toString()},{state:location.state});window.scrollTo(0,0)}
   const pantallaPrestamos = new URLSearchParams(location.search).get('seccion') === 'prestamos'
   function abrirPrestamos(){const params=new URLSearchParams(location.search);params.set('seccion','prestamos');navigate({pathname:location.pathname,search:'?'+params.toString()},{state:location.state});window.scrollTo(0,0)}
   function volverFicha(){const params=new URLSearchParams(location.search);params.delete('seccion');params.delete('prestamo');navigate({pathname:location.pathname,search:params.toString()?'?'+params.toString():''},{replace:true,state:location.state});window.scrollTo(0,0)}
@@ -209,14 +211,14 @@ export default function DetalleCliente() {
         <div className="flex justify-end"><PreferenciasPantalla compacto/></div>
         <button type="button" onClick={() => {
           if(prestamoSeleccionadoId){volverListaPrestamos();return}
-          if(pantallaPrestamos){volverFicha();return}
+          if(pantallaPrestamos||pantallaHistorial){volverFicha();return}
           if(esMaestro){navigate('/?vista=clientes',{replace:true});window.scrollTo(0,0);return}
           const vista='clientes'
           const params=new URLSearchParams({vista})
           if(typeof location.state?.volverBusqueda==='string' && location.state.volverBusqueda)params.set('q',location.state.volverBusqueda)
           navigate({pathname:'/',search:'?'+params.toString()},{replace:true})
-        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">{prestamoSeleccionadoId?'← Volver a préstamos':pantallaPrestamos?'← Volver a la ficha':'← Volver a clientes'}</button>
-        {!pantallaPrestamos && <>
+        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">{prestamoSeleccionadoId?'← Volver a préstamos':(pantallaPrestamos||pantallaHistorial)?'← Volver a la ficha':'← Volver a clientes'}</button>
+        {!pantallaPrestamos && !pantallaHistorial && <>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Cliente</p>
@@ -234,6 +236,7 @@ export default function DetalleCliente() {
           </div>
         </section>
         <AccesoPrestamos prestamos={prestamosActivos.filter(solicitudEstaAprobada)} total={prestamos.length} cronogramas={cronogramas} hoy={diaActual} onAbrir={abrirPrestamos}/>
+        <button type="button" onClick={abrirHistorialPagos} className="flex w-full items-center gap-3 rounded-2xl border border-brand/20 bg-surface p-4 text-left shadow-sm"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-7 w-7 shrink-0 text-brand"><path d="M3 3v18h18M7 17v-5m5 5V7m5 10V4"/></svg><span className="min-w-0 flex-1"><span className="block font-extrabold text-brand">Historial de pagos</span><span className="block text-xs text-ink-soft">Consultar comportamiento histórico</span></span><span className="text-brand">›</span></button>
         <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
           <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Contacto</h2>
           {cliente.telefono ? <>
@@ -260,6 +263,7 @@ export default function DetalleCliente() {
         <DocumentosCliente key={clienteId} cliente={cliente} editable={esPropietario || esMaestro} onGuardado={urls => setCliente(prev => ({...prev,...urls}))} />
 
         </>}
+        {pantallaHistorial&&<HistorialPagos cliente={cliente} prestamos={prestamos} cronogramas={cronogramas} hoy={diaActual}/>}
         {pantallaPrestamos && !prestamoSeleccionadoId && <>
           <header className="rounded-2xl border border-line bg-surface p-4 shadow-sm flex items-center gap-3">
             <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft font-bold text-brand">{(cliente.nombre||'?').trim().charAt(0).toUpperCase()}{cliente.fotoUrl&&<img src={cliente.fotoUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={e=>{e.currentTarget.style.display='none'}}/>}</div>
@@ -377,7 +381,7 @@ export default function DetalleCliente() {
 </ul>:<p className="rounded-xl border border-line bg-surface p-4">Préstamo no encontrado.</p>}</section>}
       </div>
 
-      {!prestamoSeleccionadoId && esPropietario && puedeAgregarNuevo && !modalPrestamo && !modalEditarCliente && !cuotaActiva && !recalendarizacionActiva && !confirmacionPendiente && (
+      {!pantallaHistorial && !prestamoSeleccionadoId && esPropietario && puedeAgregarNuevo && !modalPrestamo && !modalEditarCliente && !cuotaActiva && !recalendarizacionActiva && !confirmacionPendiente && (
         <button type="button" onClick={() => setModalPrestamo({ modo: 'nuevo' })}
           className="fixed z-35 inline-flex items-center gap-2 rounded-full border border-white/20 bg-brand px-5 py-3.5 text-sm font-bold text-white shadow-xl shadow-black/20 hover:bg-brand-dark active:scale-95"
           style={{right:'max(16px, env(safe-area-inset-right))',bottom:'calc(12px + env(safe-area-inset-bottom))'}}
@@ -982,4 +986,35 @@ function FilaPrestamoCompacta({prestamo:p,datos,hoy}){
    <div className="min-w-0"><span className={'inline-block rounded-full px-2.5 py-1 text-xs font-bold '+color}>{estado}</span><p className="mt-1 text-xs text-ink-soft">{pagadas}/{total} cuotas pagadas</p>{aprobado&&!p.renovado&&!cancelado&&r?.nVencidas>0&&<p className="text-xs font-semibold text-danger">{r.nVencidas} vencidas · {r.atraso} días</p>}</div>
    <div className="fila-prestamo-accion rounded-lg bg-brand-soft px-3 py-2.5 text-center text-xs font-bold text-brand">Ver detalle y cronograma ⌄</div>
  </div>
+}
+
+function HistorialPagos({cliente,prestamos,cronogramas,hoy}){
+ const aprobados=prestamos.filter(solicitudEstaAprobada)
+ const completos=aprobados.every(p=>Array.isArray(cronogramas[p.id]?.cuotas))
+ const error=aprobados.some(p=>cronogramas[p.id]?.error)
+ const dias=(a,b)=>Math.round((Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000)
+ const filas=aprobados.flatMap(p=>(cronogramas[p.id]?.cuotas||[]).map(q=>({p,q})))
+ const pagadas=filas.filter(({q})=>q.estado===ESTADO_CUOTA.PAGADO)
+ const verificadas=pagadas.flatMap(({p,q})=>{
+   const pago=diaFinanciero(q.fechaPago)
+   // No atribuir puntualidad a cronogramas modificados sin fecha original.
+   const base=diaFinanciero(q.fechaVencimientoOriginal)||(!p.vecesRecalendarizado&&!q.recalendarizada&&!p.renovado?diaFinanciero(q.fechaVencimiento):null)
+   return pago&&base?[{dias:Math.max(0,dias(pago,base))}]:[]
+ })
+ const puntuales=verificadas.filter(x=>x.dias===0).length
+ const porcentaje=verificadas.length?Math.round(puntuales/verificadas.length*100):null
+ const cerrados=aprobados.filter(p=>!p.renovado&&Number(p.totalCuotas)>0&&(cronogramas[p.id]?.cuotas||[]).filter(q=>q.estado===ESTADO_CUOTA.PAGADO).length>=Number(p.totalCuotas))
+ const activos=aprobados.filter(p=>!p.renovado&&!cerrados.includes(p))
+ const vencidas=filas.filter(({p,q})=>!p.renovado&&q.estado===ESTADO_CUOTA.PENDIENTE&&diaFinanciero(q.fechaVencimiento)&&diaFinanciero(q.fechaVencimiento)<hoy&&Number(q.monto||0)>Number(q.montoPagado||0))
+ const inicio=aprobados.map(p=>diaFinanciero(p.fechaInicio)).filter(Boolean).sort()[0]
+ const monto=aprobados.reduce((s,p)=>s+Number(p.montoPrestado||0),0)
+ const maxAtraso=verificadas.length?Math.max(...verificadas.map(x=>x.dias)):null
+ const dato=(n,v)=><div key={n} className="flex items-center justify-between gap-3 border-b border-line py-3 last:border-0"><span className="text-sm text-ink-soft">{n}</span><strong className="text-right text-sm text-ink">{v}</strong></div>
+ return <section className="space-y-3"><header className="rounded-2xl bg-brand p-4 text-white"><p className="text-xs uppercase tracking-widest text-white/80">Préstamos Jhairo</p><h1 className="text-2xl font-extrabold uppercase">Historial de pagos</h1><p className="mt-2 break-words text-sm">{cliente.nombre}</p></header>
+ {error?<p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">No se pudo verificar todo el historial.</p>:!completos?<p className="p-3 text-sm text-ink-soft">Consultando cronogramas…</p>:<>
+ <section className="space-y-3 rounded-2xl border border-line bg-surface p-4"><h2 className="font-extrabold text-brand">Puntualidad histórica</h2><p className="text-3xl font-extrabold text-brand">{porcentaje===null?'Sin datos suficientes':porcentaje+'%'}</p>{porcentaje!==null&&<div className="h-3 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand" style={{width:porcentaje+'%'}}/></div>}<p className="text-xs text-ink-soft">{puntuales} de {verificadas.length} cuotas verificables pagadas a tiempo.</p>{pagadas.length>verificadas.length&&<p className="text-xs text-ink-soft">{pagadas.length-verificadas.length} cuotas sin fechas históricas verificables, excluidas del porcentaje.</p>}</section>
+ <section className="rounded-2xl border border-line bg-surface p-4"><h2 className="mb-3 font-extrabold text-brand">Historial real</h2><div className="grid grid-cols-3 gap-2">{[['Cerrados',cerrados.length],['Cuotas pagadas',pagadas.length],['Días de historial',inicio?Math.max(0,dias(hoy,inicio)):'—']].map(([n,v])=><div key={n} className="rounded-xl bg-paper p-2 text-center"><p className="text-xl font-extrabold text-brand">{v}</p><p className="text-xs text-ink-soft">{n}</p></div>)}</div>{dato('Préstamos activos',activos.length)}{dato('Cuotas vencidas actuales',vencidas.length)}{dato('Mayor atraso histórico verificable',maxAtraso===null?'—':maxAtraso+' días')}{dato('Recalendarizaciones registradas',aprobados.reduce((s,p)=>s+Number(p.vecesRecalendarizado||0),0))}{dato('Préstamos renovados',aprobados.filter(p=>p.renovado).length)}{dato('Cuotas con abonos pendientes',filas.filter(({p,q})=>!p.renovado&&q.estado===ESTADO_CUOTA.PENDIENTE&&Number(q.montoPagado)>0).length)}</section>
+ <section className="rounded-2xl border border-line bg-surface p-4"><h2 className="font-extrabold text-brand">Importes históricos</h2>{dato('Capital de operaciones aprobadas',moneda(monto))}{dato('Interés pactado histórico',moneda(aprobados.reduce((s,p)=>s+Number(p.montoInteres||0),0)))}<p className="text-xs text-ink-soft">Incluye renovaciones; no equivale a desembolsos nuevos ni intereses efectivamente cobrados.</p></section>
+ </>}
+ </section>
 }
