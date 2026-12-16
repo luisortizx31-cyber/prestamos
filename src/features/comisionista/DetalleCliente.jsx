@@ -45,7 +45,10 @@ export default function DetalleCliente() {
   const { esMaestro } = useRole()
   const pantallaPrestamos = new URLSearchParams(location.search).get('seccion') === 'prestamos'
   function abrirPrestamos(){const params=new URLSearchParams(location.search);params.set('seccion','prestamos');navigate({pathname:location.pathname,search:'?'+params.toString()},{state:location.state});window.scrollTo(0,0)}
-  function volverFicha(){const params=new URLSearchParams(location.search);params.delete('seccion');navigate({pathname:location.pathname,search:params.toString()?'?'+params.toString():''},{replace:true,state:location.state});window.scrollTo(0,0)}
+  function volverFicha(){const params=new URLSearchParams(location.search);params.delete('seccion');params.delete('prestamo');navigate({pathname:location.pathname,search:params.toString()?'?'+params.toString():''},{replace:true,state:location.state});window.scrollTo(0,0)}
+  const prestamoSeleccionadoId=pantallaPrestamos?new URLSearchParams(location.search).get('prestamo'):null
+  function abrirPrestamoIndividual(id){const params=new URLSearchParams(location.search);params.set('seccion','prestamos');params.set('prestamo',id);navigate({pathname:location.pathname,search:'?'+params.toString()},{state:{...location.state,desdeListaPrestamos:true}});window.scrollTo(0,0)}
+  function volverListaPrestamos(){if(location.state?.desdeListaPrestamos){navigate(-1)}else{const params=new URLSearchParams(location.search);params.delete('prestamo');navigate({pathname:location.pathname,search:'?'+params.toString()},{replace:true,state:location.state})}window.scrollTo(0,0)}
   const { usuarioAuth } = useAuth()
   const [cliente, setCliente] = useState(null)
   const [prestamos, setPrestamos] = useState([])
@@ -196,6 +199,7 @@ export default function DetalleCliente() {
   const categoriasHistorial=[{id:'todos',nombre:'Todos',lista:prestamosHistoricos},{id:'cancelados',nombre:'Cancelados',lista:prestamosCancelados},{id:'renovados',nombre:'Renovados',lista:prestamosRenovados},{id:'rechazados',nombre:'Rechazados',lista:prestamosRechazados}]
   const historialFiltrado=(categoriasHistorial.find(x=>x.id===filtroHistorial)?.lista||prestamosHistoricos).filter(p=>!buscarHistorial.trim()||(p.numeroCliente!=null&&String(p.numeroCliente).padStart(3,'0').includes(buscarHistorial.trim())))
   const prestamosVisibles=vistaActual==='historial'?historialFiltrado:vistaActual==='pendientes'?prestamosPendientes:prestamosActivos
+  const prestamoSeleccionado=prestamos.find(p=>p.id===prestamoSeleccionadoId)
   const tabsPrestamos=[{id:'activos',nombre:'Activos',cantidad:prestamosActivos.length},...(prestamosPendientes.length?[{id:'pendientes',nombre:'Por aprobar',cantidad:prestamosPendientes.length}]:[]),{id:'historial',nombre:'Historial',cantidad:prestamosHistoricos.length}]
   function cambiarVista(id){setPrestamoExpandido(null);setVistaPrestamos(id);setFiltroHistorial('todos');setBuscarHistorial('')}
 
@@ -204,13 +208,14 @@ export default function DetalleCliente() {
       <div className="contenido-adaptable mx-auto max-w-2xl p-4 space-y-4">
         <div className="flex justify-end"><PreferenciasPantalla compacto/></div>
         <button type="button" onClick={() => {
+          if(prestamoSeleccionadoId){volverListaPrestamos();return}
           if(pantallaPrestamos){volverFicha();return}
           if(esMaestro){navigate('/?vista=clientes',{replace:true});window.scrollTo(0,0);return}
           const vista='clientes'
           const params=new URLSearchParams({vista})
           if(typeof location.state?.volverBusqueda==='string' && location.state.volverBusqueda)params.set('q',location.state.volverBusqueda)
           navigate({pathname:'/',search:'?'+params.toString()},{replace:true})
-        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">{pantallaPrestamos?'← Volver a la ficha':'← Volver a clientes'}</button>
+        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">{prestamoSeleccionadoId?'← Volver a préstamos':pantallaPrestamos?'← Volver a la ficha':'← Volver a clientes'}</button>
         {!pantallaPrestamos && <>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
@@ -255,7 +260,7 @@ export default function DetalleCliente() {
         <DocumentosCliente key={clienteId} cliente={cliente} editable={esPropietario || esMaestro} onGuardado={urls => setCliente(prev => ({...prev,...urls}))} />
 
         </>}
-        {pantallaPrestamos && <>
+        {pantallaPrestamos && !prestamoSeleccionadoId && <>
           <header className="rounded-2xl border border-line bg-surface p-4 shadow-sm flex items-center gap-3">
             <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft font-bold text-brand">{(cliente.nombre||'?').trim().charAt(0).toUpperCase()}{cliente.fotoUrl&&<img src={cliente.fotoUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={e=>{e.currentTarget.style.display='none'}}/>}</div>
             <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-widest text-brand">Cartera del cliente</p><h1 className="text-xl font-extrabold text-ink">Préstamos</h1><p className="break-words text-sm text-ink-soft">{cliente.nombre}</p></div>
@@ -299,20 +304,25 @@ export default function DetalleCliente() {
         {vistaActual==='activos'&&<div className="flex justify-between"><h3 className="text-sm font-bold">Préstamos vigentes</h3><span className="text-xs text-ink-soft">Vencidos primero</span></div>}
         {prestamosVisibles.length===0&&<p className="rounded-xl border border-dashed border-line p-4 text-center text-sm text-ink-soft">{vistaActual==='historial'?'No hay préstamos que coincidan.':vistaActual==='pendientes'?'No hay solicitudes por aprobar.':'No hay préstamos activos.'}</p>}
         <ul className="space-y-3">
-          {(vistaActual==='historial'&&!historialDesplegado?prestamosVisibles.slice(0,1):prestamosVisibles).map((p, index) => {
+          {(vistaActual==='historial'&&!historialDesplegado?prestamosVisibles.slice(0,1):prestamosVisibles).map(p=><li key={p.id}><button type="button" onClick={()=>abrirPrestamoIndividual(p.id)} className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-4 text-left shadow-sm active:bg-paper"><span className="text-lg font-extrabold text-brand">Préstamo N.º {numeroVisible(p)}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0 text-brand"><path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round"/></svg></button></li>)}
+        </ul>
+        {vistaActual==='historial'&&prestamosVisibles.length>1&&<button type="button" aria-expanded={historialDesplegado} onClick={()=>{setHistorialDesplegado(v=>!v);setPrestamoExpandido(null)}} className="flex w-full items-center justify-center gap-2 rounded-xl border border-brand/30 bg-brand-soft p-3 text-sm font-bold text-brand">{historialDesplegado?'Mostrar solo el último préstamo ↑':'Ver '+(prestamosVisibles.length-1)+' préstamos más ↓'}</button>}
+        </section>
+        </>}
+        {pantallaPrestamos&&prestamoSeleccionadoId&&<section className="space-y-3"><header className="rounded-xl bg-brand p-4 text-white"><p className="text-xs uppercase tracking-wider text-white/80">Detalle del préstamo</p><h1 className="text-lg font-extrabold break-words">{cliente.nombre}</h1></header>{prestamoSeleccionado?<ul className="space-y-3">          {[prestamoSeleccionado].map(p => {
             const pagadas = p.cuotasPagadas || 0
             const total = p.totalCuotas || 0
             const progreso = total > 0 ? Math.round((pagadas / total) * 100) : 0
-            const expandido = prestamoExpandido === p.id
+            const expandido = true
             // Cada tarjeta alterna de color para que se note donde termina
             // un prestamo y empieza el siguiente (antes todos eran blancos
             // y el boton "Editar solicitud" parecia flotar entre dos).
             const puedeEditar =
-              vistaActual!=='historial' && esPropietario &&
+              !idsHistorial.has(p.id) && esPropietario &&
               (esMaestro
                 ? !p.renovado && !(p.cuotasPagadas > 0)
                 : p.estadoSolicitud === ESTADO_SOLICITUD.PENDIENTE)
-            const puedeRenovar = vistaActual==='activos' && esPropietario && debeOfrecerRenovacion(p)
+            const puedeRenovar = prestamosActivos.some(x=>x.id===p.id) && esPropietario && debeOfrecerRenovacion(p)
 
             return (
               <li key={p.id}>
@@ -322,12 +332,7 @@ export default function DetalleCliente() {
                   } bg-surface`}
                 >
                   {/* Header del préstamo: toca para expandir/colapsar */}
-                  <button
-                    onClick={() => setPrestamoExpandido(expandido ? null : p.id)}
-                    aria-expanded={expandido} className="w-full p-4 text-left active:bg-paper transition-colors"
-                  >
-                    {expandido?<CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={diaActual} expandido={expandido}/>:<FilaPrestamoCompacta prestamo={p} datos={cronogramas[p.id]} hoy={diaActual}/>}
-                  </button>
+                  <div className="p-4"><CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={diaActual} expandido={true}/></div>
 
                   {/* Cuotas expandidas en tiempo real */}
                   {expandido && (
@@ -369,13 +374,10 @@ export default function DetalleCliente() {
               </li>
             )
           })}
-        </ul>
-        {vistaActual==='historial'&&prestamosVisibles.length>1&&<button type="button" aria-expanded={historialDesplegado} onClick={()=>{setHistorialDesplegado(v=>!v);setPrestamoExpandido(null)}} className="flex w-full items-center justify-center gap-2 rounded-xl border border-brand/30 bg-brand-soft p-3 text-sm font-bold text-brand">{historialDesplegado?'Mostrar solo el último préstamo ↑':'Ver '+(prestamosVisibles.length-1)+' préstamos más ↓'}</button>}
-        </section>
-        </>}
+</ul>:<p className="rounded-xl border border-line bg-surface p-4">Préstamo no encontrado.</p>}</section>}
       </div>
 
-      {esPropietario && puedeAgregarNuevo && !modalPrestamo && !modalEditarCliente && !cuotaActiva && !recalendarizacionActiva && !confirmacionPendiente && (
+      {!prestamoSeleccionadoId && esPropietario && puedeAgregarNuevo && !modalPrestamo && !modalEditarCliente && !cuotaActiva && !recalendarizacionActiva && !confirmacionPendiente && (
         <button type="button" onClick={() => setModalPrestamo({ modo: 'nuevo' })}
           className="fixed z-35 inline-flex items-center gap-2 rounded-full border border-white/20 bg-brand px-5 py-3.5 text-sm font-bold text-white shadow-xl shadow-black/20 hover:bg-brand-dark active:scale-95"
           style={{right:'max(16px, env(safe-area-inset-right))',bottom:'calc(12px + env(safe-area-inset-bottom))'}}
