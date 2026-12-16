@@ -29,11 +29,10 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
   const [hoy,setHoy]=useState(()=>dia(new Date()))
   const [filtro,setFiltro]=useState(()=>soloCartera||soloExportar||soloRecordatorios?'':new URLSearchParams(window.location.search).get('comisionista')||'')
   const [vista,setVista]=useState('general')
-  const [fechaHistorial,setFechaHistorial]=useState(()=>dia(new Date()))
   const [busqueda,setBusqueda]=useState('')
   const [orden,setOrden]=useState('atraso')
   const [expandido,setExpandido]=useState(null)
-  const [limite,setLimite]=useState(15)
+  const [limite,setLimite]=useState(5)
   const [mensaje,setMensaje]=useState(null)
   const [aviso,setAviso]=useState('')
   const [contactos,setContactos]=useState({})
@@ -149,15 +148,15 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
   }
   const baseVista=vista==='general'?general:vista==='vencidos'?[...deudoresAgrupados.values()]:filas.filter(f=>f.g===vista)
   const coincide=f=>!termino||[f.nombre,f.dni,f.telefono,f.comisionista].some(v=>termino.split(/\s+/).every(palabra=>normalizar(v).includes(palabra)))
+  // Un cliente pasa a Enviados cuando todas sus cuotas de la selección
+  // están cubiertas por avisos confirmados hoy. Nuevas cuotas vuelven a pendientes.
   const pendientes=baseVista.filter(f=>!contactadoHoy(f))
-  const enviados=baseVista.filter(f=>enviadoEn(f,fechaHistorial))
-  const visibles=(filtroContacto==='enviados'?enviados:filtroContacto==='pendientes'&&estadoContactos==='listo'?pendientes:baseVista).filter(coincide).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
-  const historialFecha=Object.entries(contactos).flatMap(([id,c])=>(c.historial||[]).filter(h=>dia(h.fecha)===fechaHistorial).map(h=>({id,...h}))).filter(h=>!filtro||fuentes.clientes?.some(c=>c.id===h.id&&c.comisionistaId===filtro)).filter(h=>!termino||termino.split(/\s+/).every(palabra=>normalizar(h.nombre||fuentes.clientes?.find(c=>c.id===h.id)?.nombre).includes(palabra))).sort((a,b)=>(b.fecha?.toMillis?.()||0)-(a.fecha?.toMillis?.()||0))
+  const enviados=estadoContactos==='listo'?baseVista.filter(contactadoHoy):[]
+  const visibles=(filtroContacto==='enviados'?enviados:pendientes).filter(coincide).sort((a,b)=>orden==='saldo'?b.saldo-a.saldo:orden==='nombre'?a.nombre.localeCompare(b.nombre,'es'):b.atraso-a.atraso)
   const opcionesExportar=[{id:'general',label:'Todos: vencidos, hoy y próximos 3 días'},{id:'vencidos',label:'Solo vencidos'},...GRUPOS]
   const tituloGrupo=opcionesExportar.find(o=>o.id===vista)?.label||'Todos'
-  const historialGrupo=historialFecha.filter(h=>vista==='general'||h.grupo===vista)
-  const datosExportar=filtroContacto==='enviados'?historialGrupo.map(h=>({nombre:h.nombre||'Cliente',asesor:h.comisionista||'',detalle:fechaContacto(h.fecha),saldo:h.saldo??null,estado:'Envío confirmado'})):visibles.map(f=>({nombre:f.nombre,asesor:f.comisionista,detalle:f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)+' · '+soles(c.saldo)).join(' / '),saldo:Math.round(f.saldo*100)/100,estado:estadoFila(f)+' · '+(f.atraso>0?f.atraso+' días de atraso':f.atraso===0?'Vence hoy':'Vence en '+(-f.atraso)+' días')}))
-  const tituloExportar=filtroContacto==='enviados'?'Envíos confirmados · '+fecha(fechaHistorial)+' · '+tituloGrupo:tituloGrupo+(filtroContacto==='pendientes'?' · Sin aviso completo hoy':'')
+  const datosExportar=visibles.map(f=>({nombre:f.nombre,asesor:f.comisionista,detalle:f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)+' · '+soles(c.saldo)).join(' / '),saldo:Math.round(f.saldo*100)/100,estado:estadoFila(f)+' · '+(f.atraso>0?f.atraso+' días de atraso':f.atraso===0?'Vence hoy':'Vence en '+(-f.atraso)+' días')}))
+  const tituloExportar=tituloGrupo+(filtroContacto==='enviados'?' · Enviados hoy':' · Por contactar')
   const cantidadVencidos=new Set(vencidos.map(f=>f.id)).size
   const saldoVencido=vencidos.reduce((s,f)=>s+f.saldo,0)
   const cantidadHoy=new Set(filas.filter(f=>f.g==='hoy').map(f=>f.id)).size
@@ -170,8 +169,8 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
   const actual=mensaje&&(mensaje.g==='general'?general:mensaje.g==='vencidos'?[...deudoresAgrupados.values()]:filas).find(f=>f.id===mensaje.id&&f.g===mensaje.g)
   const celular = String(actual?.telefono ?? '').replace(/\D/g,'')
   const numeroWhatsApp = /^9\d{8}$/.test(celular) ? '51'+celular : /^519\d{8}$/.test(celular) ? celular : null
-  const selectorGrupo=<label className="block text-xs font-bold text-ink-soft">Vencimiento<select value={vista} onChange={e=>{setVista(e.target.value);setLimite(15);setExpandido(null);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm">{opcionesExportar.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
-  const panelExportar=<ExportarRecordatorios key={JSON.stringify([vista,filtro,busqueda,orden,filtroContacto,fechaHistorial,hoy,datosExportar])} titulo={tituloExportar} fecha={fecha(hoy)} filas={datosExportar} historial={filtroContacto==='enviados'}/>
+  const selectorGrupo=<label className="block text-xs font-bold text-ink-soft">Vencimiento<select value={vista} onChange={e=>{setVista(e.target.value);setLimite(5);setExpandido(null);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm">{opcionesExportar.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
+  const panelExportar=<ExportarRecordatorios key={JSON.stringify([vista,filtro,busqueda,orden,filtroContacto,hoy,datosExportar])} titulo={tituloExportar} fecha={fecha(hoy)} filas={datosExportar} historial={false}/>
   if(resumen)return <section className="mb-4 rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-3">
     <div className="flex items-center justify-between"><h2 className="font-extrabold text-ink">Resumen de cobranzas</h2><span aria-hidden="true">📅</span></div>
     {error?<p className="text-xs text-danger">No se pudo verificar la cartera.</p>:!listo?<p className="text-sm text-ink-soft">Consultando vencimientos…</p>:<>
@@ -185,17 +184,16 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
   </section>
   return <section className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-3">
     <div className="flex items-center justify-between gap-2"><div><h2 className="font-extrabold text-ink">{soloRecordatorios?"Recordatorios de pago":"Centro de vencimientos"}</h2><p className="text-xs text-ink-soft">{soloCartera?'Mi cartera':'Cartera general'} · {fecha(hoy)}</p></div><span className="text-2xl">📅</span></div>
-    {!soloCartera&&<label className="block text-xs font-semibold text-ink-soft">Comisionista<select value={filtro} onChange={e=>{setFiltro(e.target.value);setLimite(15);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-2.5 text-sm text-ink"><option value="">Todos los comisionistas</option><option value={maestroId}>Mi cartera (Maestro)</option>{(fuentes.usuarios||[]).map(u=><option key={u.id} value={u.id}>{u.nombre||'Sin nombre'}</option>)}</select></label>}
+    {!soloCartera&&<label className="block text-xs font-semibold text-ink-soft">Comisionista<select value={filtro} onChange={e=>{setFiltro(e.target.value);setLimite(5);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-2.5 text-sm text-ink"><option value="">Todos los comisionistas</option><option value={maestroId}>Mi cartera (Maestro)</option>{(fuentes.usuarios||[]).map(u=><option key={u.id} value={u.id}>{u.nombre||'Sin nombre'}</option>)}</select></label>}
     {error ? <div role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">No se pudo verificar toda la cartera. <button type="button" className="underline" onClick={()=>{setFuentes({});setErrores({});setIntento(n=>n+1)}}>Reintentar</button></div> : !listo ? <p className="text-sm text-ink-soft">Consultando cronogramas…</p> : <>
       {selectorGrupo}
-      <div className="grid gap-2"><select aria-label="Ordenar clientes" value={orden} onChange={e=>{setOrden(e.target.value);setLimite(15)}} className="w-full rounded-xl border border-line bg-paper p-2 text-sm"><option value="atraso">Ordenar por antigüedad</option><option value="saldo">Mayor saldo pendiente</option><option value="nombre">Nombre (A–Z)</option></select></div>
       {estadoContactos==='error'&&<p role="alert" className="text-xs text-danger">Historial no disponible: faltan permisos de Firebase. No se puede comprobar quién fue contactado; habilita las reglas antes de enviar recordatorios.</p>}
-      <div className="flex flex-wrap gap-2">{[['todos','Todos los contactos'],['pendientes','Sin aviso hoy ('+(estadoContactos==='listo'?pendientes.length:'—')+')'],['enviados','Enviados por fecha']].map(([id,label])=><button key={id} disabled={id!=='todos'&&estadoContactos!=='listo'} onClick={()=>{setFiltroContacto(id);setLimite(15);setExpandido(null)}} className={'rounded-lg border px-3 py-2 text-xs font-bold '+(filtroContacto===id?'bg-brand text-white border-brand':'border-line bg-surface text-ink')}>{label}</button>)}</div>
-      {filtroContacto==='enviados'&&<div className="rounded-xl border border-line bg-paper p-3 space-y-2"><label className="block text-xs font-semibold">Fecha de envío<input type="date" value={fechaHistorial} max={hoy} onChange={e=>{if(e.target.value){setFechaHistorial(e.target.value);setLimite(15)}}} className="mt-1 block w-full rounded-lg border border-line bg-surface p-2"/></label><p className="text-xs text-ink-soft">{new Set(historialGrupo.map(h=>h.id)).size} clientes · {historialGrupo.length} envíos confirmados registrados</p><div className="max-h-60 overflow-y-auto divide-y divide-line">{historialGrupo.map((h,i)=><div key={h.id+'-'+i} className="py-2 text-xs"><p className="font-bold">{h.nombre||fuentes.clientes?.find(c=>c.id===h.id)?.nombre||'Cliente'}</p><p className="text-ink-soft">{fechaContacto(h.fecha)}{h.saldo!=null?' · '+soles(h.saldo):''}</p>{!general.some(f=>f.id===h.id)&&<p className="text-ink-soft">Sin cuotas exigibles en la lista actual</p>}</div>)}</div></div>}
-      {filtroContacto!=='enviados'&&<div className="rounded-xl bg-brand p-4 text-white"><p className="text-xs text-white/80">Saldo seleccionado</p><p className="money text-2xl font-extrabold">{soles(visibles.reduce((s,f)=>s+f.saldo,0))}</p><p className="text-xs">{visibles.length} clientes únicos · {visibles.reduce((s,f)=>s+f.cuotas.length,0)} cuotas</p></div>}
-      {filtroContacto==='pendientes'&&estadoContactos!=='listo'?<p className="text-xs text-danger">El historial no está disponible. Selecciona Todos los contactos para exportar.</p>:panelExportar}
+      {<div className="rounded-xl bg-brand p-4 text-white"><p className="text-xs text-white/80">Saldo seleccionado</p><p className="money text-2xl font-extrabold">{soles(visibles.reduce((s,f)=>s+f.saldo,0))}</p><p className="text-xs">{visibles.length} clientes únicos · {visibles.reduce((s,f)=>s+f.cuotas.length,0)} cuotas</p></div>}
+      {panelExportar}
       <h3 className="border-t border-line pt-3 text-sm font-bold">{tituloGrupo} · {visibles.length} clientes</h3>
-      <label className="block text-xs font-bold text-ink-soft">Buscar cliente<input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimite(15);setExpandido(null)}} placeholder="Buscar por nombre, DNI o celular" className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm"/></label>
+      <div className="grid grid-cols-2 gap-2">{[['todos','Todos los contactos ('+pendientes.length+')'],['enviados','Enviados ('+(estadoContactos==='listo'?enviados.length:'—')+')']].map(([id,label])=><button type="button" key={id} aria-pressed={filtroContacto===id} disabled={id==='enviados'&&estadoContactos!=='listo'} onClick={()=>{setFiltroContacto(id);setLimite(5);setExpandido(null)}} className={'rounded-lg border px-2 py-2.5 text-xs font-bold '+(filtroContacto===id?'bg-brand text-white border-brand':'border-line bg-surface text-ink')}>{label}</button>)}</div>
+      <div className="grid gap-2"><select aria-label="Ordenar clientes" value={orden} onChange={e=>{setOrden(e.target.value);setLimite(5)}} className="w-full rounded-xl border border-line bg-paper p-2 text-sm"><option value="atraso">Ordenar por antigüedad</option><option value="saldo">Mayor saldo pendiente</option><option value="nombre">Nombre (A–Z)</option></select></div>
+      <label className="block text-xs font-bold text-ink-soft">Buscar cliente<input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimite(5);setExpandido(null)}} placeholder="Buscar por nombre, DNI o celular" className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm"/></label>
       {!visibles.length&&<p className="rounded-xl bg-paper p-3 text-sm text-ink-soft">No hay clientes en esta categoría.</p>}
       <div className="divide-y divide-line">{visibles.slice(0,limite).map(f=><article key={f.id} className="py-2">
         <button type="button" aria-expanded={expandido===f.id} onClick={()=>setExpandido(expandido===f.id?null:f.id)} className="flex w-full items-center gap-2 py-2 text-left">
@@ -205,7 +203,7 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
         </button>
         {expandido===f.id&&<div className="mt-2 space-y-2 rounded-xl bg-paper p-3"><p className="text-xs text-ink-soft">{f.comisionista} · {f.cuotas.length} cuota(s)</p><p className="text-xs text-ink-soft">Fechas: {f.cuotas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>fecha(c.fecha)).join(' · ')}</p><div className="grid grid-cols-2 gap-2"><Link to={'/clientes/'+f.id} className="rounded-lg border border-line bg-surface py-2 text-center text-xs font-bold text-brand">Ver ficha</Link><button type="button" onClick={()=>preparar(f)} className="rounded-lg bg-brand py-2 text-xs font-bold text-white">{contacto(f)?.ultimoEnvio?'Reenviar recordatorio':'Recordatorio'}</button></div>{contacto(f)?.ultimoEnvio&&<p className="text-xs text-ink-soft">Último envío confirmado: {fechaContacto(contacto(f).ultimoEnvio)} · {contacto(f).total} aviso(s)</p>}</div>}
       </article>)}</div>
-      {visibles.length>limite&&<button type="button" onClick={()=>setLimite(n=>n+15)} className="w-full rounded-xl border border-line p-2 text-sm">Ver más clientes</button>}
+      {visibles.length>limite&&<button type="button" onClick={()=>setLimite(n=>n+5)} className="w-full rounded-xl border border-line p-2 text-sm">Ver 5 más ↓</button>}
     </>}
     {mensaje&&<div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 sm:items-center sm:p-4"><div role="dialog" aria-label="Recordatorio de cuota" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-paper p-4 space-y-3 sm:rounded-3xl">
       <div className="flex justify-between"><h3 className="font-bold">Recordatorio de cuota</h3><button type="button" onClick={()=>setMensaje(null)}>Cerrar ✕</button></div>
