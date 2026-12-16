@@ -30,7 +30,7 @@ const soles=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).
 export default function DashboardComisionista() {
   const { usuarioAuth, perfil } = useAuth()
   const [params,setParams]=useSearchParams()
-  const pantalla=['clientes','solicitudes','vencimientos','nuevo-prestamo','ajustes','comisiones'].includes(params.get('vista'))?params.get('vista'):'inicio'
+  const pantalla=['clientes','solicitudes','vencimientos','nuevo-prestamo','ajustes'].includes(params.get('vista'))?params.get('vista'):'inicio'
   const busqueda=params.get('q')||''
   function setPantalla(v){setParams(prev=>{const next=new URLSearchParams(prev);if(v==='inicio')next.delete('vista');else next.set('vista',v);return next},{replace:true})}
   function setBusqueda(v){setLimite(5);setListaAbierta(false);setParams(prev=>{const next=new URLSearchParams(prev);if(v)next.set('q',v);else next.delete('q');return next},{replace:true})}
@@ -106,16 +106,9 @@ export default function DashboardComisionista() {
 
   const aprobados=prestamos.filter(solicitudEstaAprobada)
   const activos=aprobados.filter(p=>!p.renovado&&!(Number(p.totalCuotas)>0&&Number(p.cuotasPagadas||0)>=Number(p.totalCuotas)))
-  const comisiones=aprobados.filter(p=>Number(p.comisionGanada)>0)
-  const pendientesComision=comisiones.filter(p=>!p.comisionPagada)
-  const pagadasComision=comisiones.filter(p=>p.comisionPagada)
-  const sumaComision=ps=>ps.reduce((s,p)=>s+Number(p.comisionGanada||0),0)
-  const [vistaComision,setVistaComision]=useState('pendientes')
-  const [limiteComision,setLimiteComision]=useState(5)
-  const comisionesVisibles=vistaComision==='pendientes'?pendientesComision:pagadasComision
   return (
     <div className="panel-adaptable min-h-screen bg-paper pb-10">
-      <MenuPantalla activo={pantalla} onSelect={id=>abrirPantalla(id,true)} items={[{id:"inicio",label:"Inicio",icon:"⌂"},{id:"clientes",label:"Mis clientes",icon:"👥"},{id:"nuevo-prestamo",label:"Nuevo préstamo",icon:"💵"},{id:"solicitudes",label:"Solicitudes",icon:"📝"},{id:"vencimientos",label:"Cobranzas",icon:"📅"},{id:"comisiones",label:"Mis comisiones",icono:"wallet"},{id:"ajustes",label:"Configuración",icono:"settings"}]}/>
+      <MenuPantalla activo={pantalla} onSelect={id=>abrirPantalla(id,true)} items={[{id:"inicio",label:"Inicio",icon:"⌂"},{id:"clientes",label:"Mis clientes",icon:"👥"},{id:"nuevo-prestamo",label:"Nuevo préstamo",icon:"💵"},{id:"solicitudes",label:"Solicitudes",icon:"📝"},{id:"vencimientos",label:"Cobranzas",icon:"📅"},{id:"ajustes",label:"Configuración",icono:"settings"}]}/>
       {pantalla==='clientes'?<header className="flex items-center border-b border-line bg-surface px-4 py-3"><button type="button" aria-label="Volver al inicio" onClick={()=>{abrirPantalla('inicio',true)}} className="rounded-lg border border-line px-3 py-2 text-lg text-ink-soft">←</button></header>:<>      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-4">
         <div>
           <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">
@@ -159,7 +152,7 @@ export default function DashboardComisionista() {
           <button type="button" onClick={()=>abrirPantalla('vencimientos',true)} className="mb-4 flex w-full items-center gap-3 rounded-2xl bg-brand p-4 text-left text-white shadow-md"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-7 w-7 shrink-0"><path d="M21 4H3v13h5l4 4v-4h9zM7 8h10M7 12h7"/></svg><span className="min-w-0 flex-1"><span className="block text-base font-extrabold">Enviar recordatorios a deudores</span><span className="block text-xs text-white/80">Selecciona clientes y envía por WhatsApp</span></span><span aria-hidden="true" className="rounded-lg bg-white/20 px-3 py-2">→</span></button>
           <section className="mb-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
             <button type="button" aria-expanded={resumenAbierto} onClick={()=>setResumenAbierto(v=>!v)} className="flex w-full items-center gap-3 p-4 text-left"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-6 w-6 shrink-0 text-brand"><path d="M3 3v18h18M7 17v-6m5 6V5m5 12V9"/></svg><span className="flex-1 font-bold text-brand">Resumen de mi cartera</span><span className="rounded-lg bg-brand-soft px-3 py-2 text-xs font-bold text-brand">{resumenAbierto?'Ocultar ⌃':'Abrir ⌄'}</span></button>
-            {resumenAbierto&&<div className="space-y-3 border-t border-line p-3"><div className="grid grid-cols-2 gap-2">{[['Clientes registrados',clientes.length],['Préstamos activos',activos.length],['Capital original de activos',soles(activos.reduce((s,p)=>s+Number(p.montoPrestado||0),0))],['Solicitudes pendientes',clientesConPendiente.size],['Total prestado histórico',soles(totalPrestado)],['Comisiones pendientes',soles(sumaComision(pendientesComision))]].map(([label,v])=><div key={label} className="min-w-0 rounded-xl border border-line p-3"><p className="text-xs text-ink-soft">{label}</p><p className="break-words text-lg font-extrabold text-brand">{cargando||errorCarga?'—':v}</p></div>)}</div><CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera resumen onAbrir={()=>abrirPantalla('vencimientos',true)}/></div>}
+            {resumenAbierto&&<div className="space-y-3 border-t border-line p-3"><div className="grid grid-cols-2 gap-2">{[['Clientes registrados',clientes.length],['Préstamos activos',activos.length],['Capital original de activos',soles(activos.reduce((s,p)=>s+Number(p.montoPrestado||0),0))],['Solicitudes pendientes',clientesConPendiente.size],['Total prestado histórico',soles(totalPrestado)]].map(([label,v])=><div key={label} className="min-w-0 rounded-xl border border-line p-3"><p className="text-xs text-ink-soft">{label}</p><p className="break-words text-lg font-extrabold text-brand">{cargando||errorCarga?'—':v}</p></div>)}</div><CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera resumen onAbrir={()=>abrirPantalla('vencimientos',true)}/></div>}
           </section>
           <div className="atajos-adaptables grid grid-cols-2 gap-3">
             {[
@@ -167,21 +160,11 @@ export default function DashboardComisionista() {
               ['➕','Nuevo cliente',()=>setModalNuevoCliente(true)],
               ['💵','Nuevo préstamo',()=>{setAvisoPrestamo('');abrirPantalla('nuevo-prestamo',true)}],
               ['📝','Solicitudes ('+clientesConPendiente.size+')',()=>{abrirPantalla('solicitudes',true)}],
-              ['S/','Mis comisiones',()=>abrirPantalla('comisiones',true)],
             ].map(([icon,label,accion])=><button key={label} type="button" onClick={accion} className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm"><span className="text-2xl">{icon}</span><span className="text-sm font-bold">{label}</span></button>)}
             <Link to="/checklist-dia" className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">📋</span><span className="text-sm font-bold">Cobros del día</span></Link>
             <button type="button" onClick={()=>setPantalla("ajustes")} className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-4 shadow-sm"><span className="text-2xl">⚙️</span><span className="text-sm font-bold">Configuración de pantalla</span></button>
           </div>
         </>}
-        {pantalla==='comisiones'&&<section className="space-y-4">
-          <header className="rounded-2xl bg-brand p-4 text-white"><p className="text-xs uppercase tracking-widest text-white/80">Mi cartera</p><h2 className="text-2xl font-extrabold uppercase">Mis comisiones</h2></header>
-          {cargando?<p>Cargando comisiones…</p>:errorCarga?<p role="alert">No se pudieron consultar las comisiones. <button onClick={cargar} className="underline">Reintentar</button></p>:<>
-          <div className="grid grid-cols-2 gap-2">{[['pendientes','Por cobrar',pendientesComision],['pagadas','Pagadas',pagadasComision]].map(([id,label,ps])=><button key={id} type="button" aria-pressed={vistaComision===id} onClick={()=>{setVistaComision(id);setLimiteComision(5)}} className={'rounded-xl border border-line p-3 text-left '+(vistaComision===id?'bg-brand text-white':'bg-surface text-brand')}><p className="text-xs font-bold">{label}</p><p className="break-words text-xl font-extrabold">{soles(sumaComision(ps))}</p><p className="text-xs">{ps.length} comisiones</p></button>)}</div>
-          {!comisionesVisibles.length&&<p className="rounded-xl border border-line p-4 text-sm text-ink-soft">No hay comisiones en esta categoría.</p>}
-          <div className="divide-y divide-line rounded-xl border border-line bg-surface">{comisionesVisibles.slice(0,limiteComision).map(p=><article key={p.id} className="flex flex-wrap items-center gap-3 p-3"><div className="min-w-0 flex-1"><p className="break-words font-bold">{clientes.find(c=>c.id===p.clienteId)?.nombre||'Cliente'}</p><p className="text-xs text-ink-soft">Préstamo {p.numeroCliente?String(p.numeroCliente).padStart(3,'0'):'Sin número'} · {Number(p.montoPrestado)>0?(Number(p.comisionGanada)/Number(p.montoPrestado)*100).toFixed(1)+'%':'—'}</p><p className="text-xs text-ink-soft">{vistaComision==='pagadas'?'Pago: '+(p.liquidacionComision?.fecha|| (p.comisionPagadaEn?.toDate?.().toLocaleDateString('es-PE')||'Sin fecha')):'Corte: '+(typeof p.fechaPagoComision==='string'?p.fechaPagoComision:p.fechaPagoComision?.toDate?.().toLocaleDateString('es-PE')||'Sin fecha')}</p>{p.liquidacionComision?.metodo&&vistaComision==='pagadas'&&<p className="text-xs text-ink-soft">{p.liquidacionComision.metodo}</p>}</div><strong className="text-brand">{soles(p.comisionGanada)}</strong></article>)}</div>
-          {comisionesVisibles.length>limiteComision&&<button onClick={()=>setLimiteComision(n=>n+5)} className="w-full rounded-xl border border-line p-3 text-sm font-bold text-brand">Ver 5 más ↓</button>}
-          </>}
-        </section>}
         {pantalla==='vencimientos' && <CentroVencimientos maestroId={usuarioAuth?.uid} soloCartera />}
         {pantalla==='nuevo-prestamo' && <section className="space-y-3">
           <div><h2 className="text-xl font-extrabold text-ink">Nuevo préstamo</h2><p className="text-sm text-ink-soft">Selecciona un cliente de tu cartera para registrar una solicitud.</p></div>
