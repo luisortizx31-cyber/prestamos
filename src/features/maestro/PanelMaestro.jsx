@@ -311,17 +311,19 @@ export default function PanelMaestro() {
           <section className="mb-5 overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
             <button type="button" aria-expanded={resumenAbierto} aria-controls="resumen-negocio" onClick={()=>setResumenAbierto(v=>!v)} className="flex w-full items-center gap-3 p-4 text-left hover:bg-brand-soft">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0 text-brand"><path d="M3 3v18h18M7 17v-6m5 6V5m5 12V9"/></svg>
-              <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-brand">Resumen del negocio</span><span className="block text-xs text-ink-soft">Clientes, préstamos e indicadores financieros</span></span>
+              <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-brand">Resumen general del negocio</span><span className="block text-xs text-ink-soft">Cartera, cobranzas y operaciones pendientes</span></span>
               <span className="rounded-lg bg-brand-soft px-3 py-2 text-xs font-bold text-brand">{resumenAbierto?'Ocultar ⌃':'Ver resumen ⌄'}</span>
             </button>
-            {resumenAbierto&&<div id="resumen-negocio" className="border-t border-line p-3"><ResumenInicioMaestro pendientes={pendientes} onSelect={setTabActiva}/></div>}
-          </section>
+            {resumenAbierto&&<div id="resumen-negocio" className="border-t border-line p-3 space-y-3"><ResumenInicioMaestro pendientes={pendientes} onSelect={setTabActiva}/>
           <CentroVencimientos maestroId={usuarioAuth?.uid} resumen onAbrir={()=>setTabActiva('vencimientos')} />
           <div className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <p className="text-xs font-bold text-ink-soft uppercase">Operaciones por revisar</p>
             <p className="money mt-1 text-2xl font-extrabold text-ink">{totalPendientes}</p>
             <p className="mt-1 text-xs text-ink-soft">{pendientes.solicitudes} solicitudes · {pendientes.cobros} cobros · {pendientes.recalendarizaciones} recalendarizaciones</p>
           </div>
+
+            </div>}
+          </section>
           <div className="atajos-maestro-movil atajos-adaptables mb-6 grid grid-cols-2 gap-3">
             {TABS.filter(t=>t.id!=='inicio'&&t.id!=='vencimientos').map(t=><button key={t.id} onClick={()=>setTabActiva(t.id)} className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">{t.icon}</span><span className="text-sm font-bold text-ink">{t.label}</span></button>)}
             <Link to="/conciliacion" className="flex flex-col items-start gap-1.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition-transform active:scale-[0.98]"><span className="flex h-8 items-center text-2xl">💰</span><span className="text-sm font-bold text-ink">Conciliación de caja</span></Link>
