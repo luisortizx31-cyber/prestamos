@@ -60,6 +60,7 @@ export default function DetalleCliente() {
   // Separa los prestamos ya cancelados (pagados por completo) de los
   // demas, para que no se mezclen en la misma lista.
   const [vistaPrestamos, setVistaPrestamos] = useState('activos')
+  const [historialDesplegado,setHistorialDesplegado]=useState(false)
   const [filtroHistorial,setFiltroHistorial]=useState('todos')
   const [buscarHistorial,setBuscarHistorial]=useState('') // 'activos' | 'renovados' | 'cancelados' | 'rechazados'
   // Formularios de prestamo (nuevo/editar/renovar) y de editar cliente:
@@ -290,15 +291,15 @@ export default function DetalleCliente() {
         </div>
         {vistaActual==='historial'&&<section className="space-y-3 rounded-2xl border border-line bg-surface p-3">
           <div><h3 className="font-bold text-ink">Historial de préstamos</h3><p className="text-xs text-ink-soft">Consulta operaciones anteriores y solicitudes rechazadas.</p></div>
-          <div className="grid grid-cols-3 gap-2">{categoriasHistorial.slice(1).map((t,i)=><button key={t.id} type="button" aria-pressed={filtroHistorial===t.id} onClick={()=>{setFiltroHistorial(filtroHistorial===t.id?'todos':t.id);setPrestamoExpandido(null)}} className={'rounded-xl border px-1 py-3 text-center '+(filtroHistorial===t.id?'border-brand bg-brand-soft':'border-line bg-paper')}><span className={'block text-lg font-extrabold '+['text-success','text-brand','text-danger'][i]}>{t.lista.length}</span><span className="text-[11px] font-semibold">{t.nombre}</span></button>)}</div>
-          <label className="block text-xs font-semibold text-ink-soft">Buscar por número<input type="search" inputMode="numeric" value={buscarHistorial} onChange={e=>{setBuscarHistorial(e.target.value.replace(/\D/g,''));setPrestamoExpandido(null)}} placeholder="Ej. 003" className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm text-ink"/></label>
-          <div className="flex items-center justify-between text-xs text-ink-soft"><span>{prestamosVisibles.length} resultado(s)</span>{filtroHistorial!=='todos'&&<button type="button" className="font-bold text-brand" onClick={()=>{setFiltroHistorial('todos');setPrestamoExpandido(null)}}>Ver todo el historial</button>}</div>
+          <div className="grid grid-cols-3 gap-2">{categoriasHistorial.slice(1).map((t,i)=><button key={t.id} type="button" aria-pressed={filtroHistorial===t.id} onClick={()=>{setHistorialDesplegado(false);setFiltroHistorial(filtroHistorial===t.id?'todos':t.id);setPrestamoExpandido(null)}} className={'rounded-xl border px-1 py-3 text-center '+(filtroHistorial===t.id?'border-brand bg-brand-soft':'border-line bg-paper')}><span className={'block text-lg font-extrabold '+['text-success','text-brand','text-danger'][i]}>{t.lista.length}</span><span className="text-[11px] font-semibold">{t.nombre}</span></button>)}</div>
+          <label className="block text-xs font-semibold text-ink-soft">Buscar por número<input type="search" inputMode="numeric" value={buscarHistorial} onChange={e=>{setHistorialDesplegado(false);setBuscarHistorial(e.target.value.replace(/\D/g,''));setPrestamoExpandido(null)}} placeholder="Ej. 003" className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm text-ink"/></label>
+          <div className="flex items-center justify-between text-xs text-ink-soft"><span>{prestamosVisibles.length} resultado(s)</span>{filtroHistorial!=='todos'&&<button type="button" className="font-bold text-brand" onClick={()=>{setHistorialDesplegado(false);setFiltroHistorial('todos');setPrestamoExpandido(null)}}>Ver todo el historial</button>}</div>
         </section>}
         {vistaActual==='pendientes'&&<p className="rounded-xl bg-gold-soft p-3 text-xs text-gold">Estas solicitudes todavía no están aprobadas y no se incluyen en el saldo activo.</p>}
         {vistaActual==='activos'&&<div className="flex justify-between"><h3 className="text-sm font-bold">Préstamos vigentes</h3><span className="text-xs text-ink-soft">Vencidos primero</span></div>}
         {prestamosVisibles.length===0&&<p className="rounded-xl border border-dashed border-line p-4 text-center text-sm text-ink-soft">{vistaActual==='historial'?'No hay préstamos que coincidan.':vistaActual==='pendientes'?'No hay solicitudes por aprobar.':'No hay préstamos activos.'}</p>}
         <ul className="space-y-3">
-          {prestamosVisibles.map((p, index) => {
+          {(vistaActual==='historial'&&!historialDesplegado?prestamosVisibles.slice(0,1):prestamosVisibles).map((p, index) => {
             const pagadas = p.cuotasPagadas || 0
             const total = p.totalCuotas || 0
             const progreso = total > 0 ? Math.round((pagadas / total) * 100) : 0
@@ -369,6 +370,7 @@ export default function DetalleCliente() {
             )
           })}
         </ul>
+        {vistaActual==='historial'&&prestamosVisibles.length>1&&<button type="button" aria-expanded={historialDesplegado} onClick={()=>{setHistorialDesplegado(v=>!v);setPrestamoExpandido(null)}} className="flex w-full items-center justify-center gap-2 rounded-xl border border-brand/30 bg-brand-soft p-3 text-sm font-bold text-brand">{historialDesplegado?'Mostrar solo el último préstamo ↑':'Ver '+(prestamosVisibles.length-1)+' préstamos más ↓'}</button>}
         </section>
         </>}
       </div>
