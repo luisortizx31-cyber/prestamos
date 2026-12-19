@@ -155,6 +155,11 @@ export default function ChecklistDelDia({rapida=false}) {
   function diasVencido(cuota){return diferenciaDias(diaFinanciero(hoy),diaFinanciero(cuota.fechaVencimiento))}
   const itemsFiltrados = items.filter(c => (filtroMora === 'todos' || baldeMora(diasVencido(c)) === filtroMora) && coincideBusqueda(c, busqueda))
 
+  const cantidades = items.reduce((map,c)=>{
+    const categoria=baldeMora(diasVencido(c))
+    map[categoria]=(map[categoria]||0)+1
+    return map
+  },{todos:items.length})
   const grupos = agruparCobros(itemsFiltrados)
   const gruposVisibles = !rapida||mostrarTodos ? grupos : grupos.slice(0,3)
 
@@ -174,28 +179,22 @@ export default function ChecklistDelDia({rapida=false}) {
         )}
 
         {!cargando && !errorCarga && items.length > 0 && (
-          <div className="mb-4 flex flex-wrap gap-2">
+          <div role="group" aria-label="Filtrar cuotas por vencimiento" className="mb-3 grid grid-cols-6 gap-1.5">
             {[
-              { valor: 'todos', label: 'Todos' },
-              { valor: 'hoy', label: 'Vencen hoy' },
-              { valor: 'semana', label: 'Vencidas ~7 dias' },
-              { valor: 'mes', label: 'Vencidas +8 dias' },
-              { valor: 'mas_mes', label: 'Vencidas +1 mes' },
-              ...(rapida?[{valor:'futuras',label:'Próximas cuotas'}]:[]),
-            ].map(({ valor, label }) => (
-              <button
-                key={valor}
-                type="button"
-                onClick={() => setFiltroMora(valor)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                  filtroMora === valor
-                    ? 'border-brand bg-brand text-white'
-                    : 'border-line bg-surface text-ink-soft'
-                }`}
-              >
-                {label}
+              {valor:'todos',label:'Todos',color:'border-line bg-surface text-brand',principal:true},
+              {valor:'hoy',label:'Vencen hoy',color:'border-gold/20 bg-gold-soft text-gold',principal:true},
+              ...(rapida?[{valor:'futuras',label:'Próximas',color:'border-brand/20 bg-brand-soft text-brand',principal:true}]:[]),
+              {valor:'semana',label:'Venc. 1–7 días',color:'border-danger/15 bg-danger-soft text-danger'},
+              {valor:'mes',label:'Venc. 8–30 días',color:'border-danger/15 bg-danger-soft text-danger'},
+              {valor:'mas_mes',label:'Venc. +30 días',color:'border-danger/15 bg-danger-soft text-danger'},
+            ].map(({valor,label,color,principal})=>{
+              const activo=filtroMora===valor
+              const cantidad=cantidades[valor]||0
+              return <button key={valor} type="button" aria-pressed={activo} aria-label={label+', '+cantidad+' cuotas'} onClick={()=>setFiltroMora(valor)} className={(principal&&!rapida?'col-span-3':'col-span-2')+' flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1.5 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand '+(activo?'border-brand bg-brand text-white shadow-sm':color)}>
+                <span className="text-[11px] font-bold leading-tight">{label}</span>
+                <span className="text-base font-extrabold leading-none tabular-nums">{cantidad}</span>
               </button>
-            ))}
+            })}
           </div>
         )}
 
