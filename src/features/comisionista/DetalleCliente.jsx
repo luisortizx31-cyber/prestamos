@@ -54,7 +54,7 @@ export default function DetalleCliente() {
   function volverFicha(){const params=new URLSearchParams(location.search);params.delete('seccion');params.delete('prestamo');navigate({pathname:location.pathname,search:params.toString()?'?'+params.toString():''},{replace:true,state:location.state});window.scrollTo(0,0)}
   const prestamoSeleccionadoId=pantallaPrestamos?new URLSearchParams(location.search).get('prestamo'):null
   function abrirPrestamoIndividual(id){const params=new URLSearchParams(location.search);params.set('seccion','prestamos');params.set('prestamo',id);navigate({pathname:location.pathname,search:'?'+params.toString()},{state:{...location.state,desdeListaPrestamos:true}});window.scrollTo(0,0)}
-  function volverListaPrestamos(){if(location.state?.desdeListaPrestamos){navigate(-1)}else{const params=new URLSearchParams(location.search);params.delete('prestamo');navigate({pathname:location.pathname,search:'?'+params.toString()},{replace:true,state:location.state})}window.scrollTo(0,0)}
+  function volverListaPrestamos(){if(location.state?.desdePrestamoCobros){if(window.history.state?.idx>0)navigate(-1);else navigate(location.state.rutaCobros==='/cobranza-rapida'?'/cobranza-rapida':'/checklist-dia',{replace:true,state:{cobrosDia:location.state.cobrosDia}});window.scrollTo(0,0);return}if(location.state?.desdeListaPrestamos){navigate(-1)}else{const params=new URLSearchParams(location.search);params.delete('prestamo');navigate({pathname:location.pathname,search:'?'+params.toString()},{replace:true,state:location.state})}window.scrollTo(0,0)}
   const { usuarioAuth } = useAuth()
   const [cliente, setCliente] = useState(null)
   const [prestamos, setPrestamos] = useState([])
@@ -77,6 +77,7 @@ export default function DetalleCliente() {
   // vuelve a cargar() para reflejar el cambio sin navegar a ningun lado.
   const [modalPrestamo, setModalPrestamo] = useState(null) // null | { modo, prestamoId? , prestamoOrigenId? }
   const [modalEditarCliente, setModalEditarCliente] = useState(false)
+  const [avisoAccionCobros,setAvisoAccionCobros]=useState('')
 
   async function cargar() {
     try {
@@ -132,6 +133,23 @@ export default function DetalleCliente() {
   },[idsPrestamos,esMaestro,usuarioAuth?.uid,clienteId,solicitudOrigen])
   useEffect(()=>setPrestamoExpandido(null),[clienteId])
 
+  // El acceso rápido solo abre el formulario después de verificar el préstamo y sus cuotas.
+  useEffect(()=>{
+    if(location.state?.accionCobros!=='recalendarizar'||cargando||!cliente||cliente.id!==clienteId||!prestamoSeleccionadoId)return
+    const p=prestamos.find(x=>x.id===prestamoSeleccionadoId)
+    const datos=cronogramas[prestamoSeleccionadoId]
+    if(p&&!datos)return
+    const primera=datos?.cuotas?.find(q=>q.estado===ESTADO_CUOTA.PENDIENTE)
+    const permitido=p&&primera&&!datos.error&&!datos.cuotas.some(q=>q.recalendarizacionPendiente)&&[TIPO_CUOTA.SEMANAL,TIPO_CUOTA.QUINCENAL,TIPO_CUOTA.MENSUAL].includes(p.tipoCuota)&&Number(p.montoInteres)>0&&p.clienteId===clienteId&&p.comisionistaId===cliente.comisionistaId&&(esMaestro||cliente.comisionistaId===usuarioAuth?.uid)&&!p.renovado&&solicitudEstaAprobada(p)
+    const {accionCobros,...resto}=location.state
+    navigate({pathname:location.pathname,search:location.search},{replace:true,state:resto})
+    if(permitido){
+      const accion={accion:'recalendarizar',cuota:primera,prestamoId:p.id}
+      if(esMaestro)setConfirmacionPendiente(accion)
+      else setRecalendarizacionActiva(accion)
+    }else setAvisoAccionCobros('Este préstamo no está disponible para recalendarizar en este momento.')
+  },[location.state,location.pathname,location.search,cargando,cliente,clienteId,prestamoSeleccionadoId,prestamos,cronogramas,esMaestro,usuarioAuth?.uid,navigate])
+
   if (cargando) return <Cargando />
 
   if (!cliente) {
@@ -154,7 +172,7 @@ export default function DetalleCliente() {
   // debe reconfirmar su PIN (ver ConfirmarClaveMaestro.jsx) antes de
   // abrir el modal correspondiente.
   function handleAccionCuota(accion, cuota, prestamoId) {
-    if (esPropietario) {
+    if (esPropietario && !(esMaestro&&location.state?.desdePrestamoCobros)) {
       if (accion === 'cobrar') setCuotaActiva({ cuota, prestamoId })
       else setRecalendarizacionActiva({ cuota, prestamoId })
     } else {
@@ -212,7 +230,7 @@ export default function DetalleCliente() {
 
   return (
     <div className="min-h-screen bg-paper pb-28">
-      <CabeceraCompacta titulo={prestamoSeleccionadoId?'Préstamo':pantallaPrestamos?'Préstamos':pantallaHistorial?(solicitudOrigen?'Evaluar cliente':'Historial de pagos'):'Cliente'} etiquetaVolver={prestamoSeleccionadoId?'Volver a préstamos':solicitudOrigen?'Volver a solicitudes':(pantallaPrestamos||pantallaHistorial)?'Volver a la ficha':'Volver a clientes'} onVolver={() => {
+      <CabeceraCompacta titulo={prestamoSeleccionadoId?'Préstamo':pantallaPrestamos?'Préstamos':pantallaHistorial?(solicitudOrigen?'Evaluar cliente':'Historial de pagos'):'Cliente'} etiquetaVolver={prestamoSeleccionadoId?(location.state?.desdePrestamoCobros?'Volver a cobranza':'Volver a préstamos'):solicitudOrigen?'Volver a solicitudes':(pantallaPrestamos||pantallaHistorial)?'Volver a la ficha':'Volver a clientes'} onVolver={() => {
           if(prestamoSeleccionadoId){volverListaPrestamos();return}
           if(solicitudOrigen){volverSolicitud();return}
           if(pantallaPrestamos||pantallaHistorial){volverFicha();return}
@@ -224,6 +242,7 @@ export default function DetalleCliente() {
           navigate({pathname:'/',search:'?'+params.toString()},{replace:true})
         }}/>
       <div className="contenido-adaptable mx-auto max-w-2xl p-4 space-y-4">
+        {avisoAccionCobros&&<p role="alert" className="rounded-xl bg-gold-soft p-3 text-sm text-gold">{avisoAccionCobros}</p>}
         {!pantallaPrestamos && !pantallaHistorial && <>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
@@ -345,7 +364,7 @@ export default function DetalleCliente() {
                   <div className="p-4"><CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={diaActual} expandido={true}/></div>
 
                   <div className="space-y-3 px-4 pb-4">
-                    {(() => {const datos=cronogramas[p.id];const primera=datos?.cuotas?.find(q=>q.estado===ESTADO_CUOTA.PENDIENTE);const permitido=primera&&!datos?.error&&!primera.recalendarizacionPendiente&&p.tipoCuota!==TIPO_CUOTA.FECHA_ESPECIFICA&&(esPropietario||esMaestro)&&!p.renovado&&solicitudEstaAprobada(p);return permitido?<><h3 className="text-sm font-extrabold text-ink">Gestionar préstamo</h3><button type="button" onClick={()=>handleAccionCuota('recalendarizar',primera,p.id)} className="flex w-full items-center gap-3 rounded-xl bg-brand p-4 text-left text-white shadow-sm"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-7 w-7 shrink-0"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v4l3 1" strokeLinecap="round"/></svg><span className="min-w-0 flex-1"><span className="block text-base font-extrabold">Recalendarizar préstamo</span><span className="block text-xs text-white/80">Pago de interés: {moneda(Number(p.montoInteres||0))}</span></span><span aria-hidden="true">›</span></button></>:null})()}
+                    {(() => {const datos=cronogramas[p.id];const primera=datos?.cuotas?.find(q=>q.estado===ESTADO_CUOTA.PENDIENTE);const permitido=primera&&!datos?.error&&!datos.cuotas.some(q=>q.recalendarizacionPendiente)&&[TIPO_CUOTA.SEMANAL,TIPO_CUOTA.QUINCENAL,TIPO_CUOTA.MENSUAL].includes(p.tipoCuota)&&Number(p.montoInteres)>0&&p.comisionistaId===cliente.comisionistaId&&(esPropietario||esMaestro)&&!p.renovado&&solicitudEstaAprobada(p);return permitido?<><h3 className="text-sm font-extrabold text-ink">Gestionar préstamo</h3><button type="button" onClick={()=>handleAccionCuota('recalendarizar',primera,p.id)} className="flex w-full items-center gap-3 rounded-xl bg-brand p-4 text-left text-white shadow-sm"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-7 w-7 shrink-0"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v4l3 1" strokeLinecap="round"/></svg><span className="min-w-0 flex-1"><span className="block text-base font-extrabold">Recalendarizar préstamo</span><span className="block text-xs text-white/80">Pago de interés: {moneda(Number(p.montoInteres||0))}</span></span><span aria-hidden="true">›</span></button></>:null})()}
                                       {expandido && (puedeEditar || puedeRenovar) && (
                     <div className="space-y-2">
                       {puedeEditar && (

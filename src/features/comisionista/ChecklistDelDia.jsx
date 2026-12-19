@@ -9,7 +9,7 @@ import { ConfirmarClaveMaestro } from '../shared/ConfirmarClaveMaestro'
 import { diaFinanciero } from '../../utils/historialPagos'
 import { ModalCobro } from '../shared/ModalCobro'
 import { numeroVisible } from '../../services/numeracionPrestamos'
-import { ESTADO_CUOTA, solicitudEstaAprobada } from '../../models/prestamo'
+import { ESTADO_CUOTA, TIPO_CUOTA, solicitudEstaAprobada } from '../../models/prestamo'
 
 // Búsqueda local sobre tu cartera, sin nuevas consultas a Firestore.
 function coincideBusqueda(cuota, busqueda) {
@@ -35,7 +35,7 @@ function agruparCobros(cuotas) {
     const clienteId = cuota.clienteId || 'sin-cliente:'+cuota.prestamoId
     if (!clientes.has(clienteId)) clientes.set(clienteId,{id:clienteId,clienteId:cuota.clienteId,nombre:cuota.clienteNombre,prestamos:new Map(),cantidad:0,total:0})
     const grupo=clientes.get(clienteId)
-    if(!grupo.prestamos.has(cuota.prestamoId)) grupo.prestamos.set(cuota.prestamoId,{id:cuota.prestamoId,numero:cuota.numeroPrestamo,cuotas:[],total:0})
+    if(!grupo.prestamos.has(cuota.prestamoId)) grupo.prestamos.set(cuota.prestamoId,{id:cuota.prestamoId,numero:cuota.numeroPrestamo,puedeRecalendarizar:cuota.puedeRecalendarizar,cuotas:[],total:0})
     const prestamo=grupo.prestamos.get(cuota.prestamoId)
     prestamo.cuotas.push(cuota)
     prestamo.total+=saldoCuota(cuota)
@@ -106,8 +106,9 @@ export default function ChecklistDelDia({rapida=false}) {
       const q=esMaestro?query(base,estado):query(base,where('comisionistaId','==',usuarioAuth.uid),estado)
       const snap=await getDocs(q)
       const hoy=diaFinanciero(new Date())
-      const candidatas=snap.docs
-        .map(d=>({...d.data(),id:d.id,prestamoId:d.ref.parent.parent?.id}))
+      const pendientes=snap.docs.map(d=>({...d.data(),id:d.id,prestamoId:d.ref.parent.parent?.id}))
+      const bloqueados=new Set(pendientes.filter(c=>c.recalendarizacionPendiente).map(c=>c.prestamoId))
+      const candidatas=pendientes
         .filter(c=>c.prestamoId&&c.clienteId&&saldoCuota(c)>0&&!c.recalendarizacionPendiente&&(rapida||diaFinanciero(c.fechaVencimiento)&&diaFinanciero(c.fechaVencimiento)<=hoy))
       const prestamosPorId={}
       await Promise.all([...new Set(candidatas.map(c=>c.prestamoId))].map(async id=>{
@@ -128,7 +129,7 @@ export default function ChecklistDelDia({rapida=false}) {
       const numerosPorPrestamo=Object.fromEntries(Object.entries(prestamosPorId).map(([id,p])=>[id,numeroVisible(p)]))
       const conNombre = cuotasDeHoy
         .filter(c=>datosPorCliente[c.clienteId])
-        .map((c) => ({ ...c, ...datosPorCliente[c.clienteId], numeroPrestamo:numerosPorPrestamo[c.prestamoId]||'Número no disponible' }))
+        .map((c) => ({ ...c, ...datosPorCliente[c.clienteId], numeroPrestamo:numerosPorPrestamo[c.prestamoId]||'Número no disponible', puedeRecalendarizar:!bloqueados.has(c.prestamoId)&&[TIPO_CUOTA.SEMANAL,TIPO_CUOTA.QUINCENAL,TIPO_CUOTA.MENSUAL].includes(prestamosPorId[c.prestamoId]?.tipoCuota)&&Number(prestamosPorId[c.prestamoId]?.montoInteres)>0 }))
         .sort((a, b) => {
           const fa = a.fechaVencimiento?.toDate ? a.fechaVencimiento.toDate() : new Date(a.fechaVencimiento)
           const fb = b.fechaVencimiento?.toDate ? b.fechaVencimiento.toDate() : new Date(b.fechaVencimiento)
@@ -266,9 +267,12 @@ export default function ChecklistDelDia({rapida=false}) {
                       </li>
                     })}
                   </ul>
-                  {prestamo.id&&<Link to={`/prestamos/${prestamo.id}/cuotas`} state={{desdeCobrosDia:true,cobrosDia:vista,rutaCobros:rapida?'/cobranza-rapida':'/checklist-dia'}} onClick={()=>window.scrollTo(0,0)} className="flex items-center justify-center gap-2 border-t border-line bg-surface px-3 py-2.5 text-sm font-bold text-brand">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-5 w-5 shrink-0"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>Ver cronograma <span aria-hidden="true">›</span>
-                  </Link>}
+                  {prestamo.id&&grupo.clienteId&&<div className={`grid gap-2 border-t border-line bg-surface p-2 ${prestamo.puedeRecalendarizar?'grid-cols-2':'grid-cols-1'}`}>
+                    <Link to={`/clientes/${grupo.clienteId}?seccion=prestamos&prestamo=${encodeURIComponent(prestamo.id)}`} state={{desdeCobrosDia:true,desdePrestamoCobros:true,cobrosDia:vista,rutaCobros:rapida?'/cobranza-rapida':'/checklist-dia'}} onClick={()=>window.scrollTo(0,0)} className="flex items-center justify-center gap-1 rounded-lg border border-line bg-surface px-2 py-2.5 text-center text-xs font-bold text-brand sm:text-sm">
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-4 w-4 shrink-0"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>Ver cronograma
+                    </Link>
+                    {prestamo.puedeRecalendarizar&&<Link to={`/clientes/${grupo.clienteId}?seccion=prestamos&prestamo=${encodeURIComponent(prestamo.id)}`} state={{desdeCobrosDia:true,desdePrestamoCobros:true,accionCobros:'recalendarizar',cobrosDia:vista,rutaCobros:rapida?'/cobranza-rapida':'/checklist-dia'}} onClick={()=>window.scrollTo(0,0)} className="flex items-center justify-center rounded-lg border border-brand/20 bg-brand-soft px-2 py-2.5 text-center text-xs font-bold text-brand sm:text-sm">Recalendarizar</Link>}
+                  </div>}
                 </section>)}
               </div>}
             </li>
