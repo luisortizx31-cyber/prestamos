@@ -164,43 +164,8 @@ export default function ChecklistDelDia({rapida=false}) {
   const grupos = agruparCobros(itemsFiltrados)
   const gruposVisibles = !rapida||mostrarTodos ? grupos : grupos.slice(0,3)
 
-  return (
-    <div className="min-h-screen bg-paper pb-28">
-      <CabeceraCompacta titulo={rapida?"Cobranza rápida":"Cobros del día"} subtitulo={hoy.toLocaleDateString('es-PE',{day:'2-digit',month:'long',year:'numeric'})} onVolver={()=>{if(window.history.state?.idx>0)navigate(-1);else navigate('/')}}/>
-
-      <div className="mx-auto max-w-lg px-4 py-5">
-        {!cargando && !errorCarga && items.length > 0 && (
-          <div className="mb-5 rounded-2xl border border-brand/30 bg-brand-soft p-4 flex items-center justify-between">
-            <div>
-              <p className="text-sm text-brand">{rapida?"Saldo pendiente de cobro":"Por cobrar hoy"}</p>
-              <p className="text-xs text-brand/70">{items.length} cuota{items.length > 1 ? 's' : ''}</p>
-            </div>
-            <p className="money text-2xl font-bold text-brand">{moneda(totalACobrar)}</p>
-          </div>
-        )}
-
-        {!cargando && !errorCarga && items.length > 0 && (
-          <div role="group" aria-label="Filtrar cuotas por vencimiento" className="mb-3 grid grid-cols-6 gap-1.5">
-            {[
-              {valor:'todos',label:'Todos',color:'border-line bg-surface text-brand',principal:true},
-              {valor:'hoy',label:'Vencen hoy',color:'border-gold/20 bg-gold-soft text-gold',principal:true},
-              ...(rapida?[{valor:'futuras',label:'Próximas',color:'border-brand/20 bg-brand-soft text-brand',principal:true}]:[]),
-              {valor:'semana',label:'Venc. 1–7 días',color:'border-danger/15 bg-danger-soft text-danger'},
-              {valor:'mes',label:'Venc. 8–30 días',color:'border-danger/15 bg-danger-soft text-danger'},
-              {valor:'mas_mes',label:'Venc. +30 días',color:'border-danger/15 bg-danger-soft text-danger'},
-            ].map(({valor,label,color,principal})=>{
-              const activo=filtroMora===valor
-              const cantidad=cantidades[valor]||0
-              return <button key={valor} type="button" aria-pressed={activo} aria-label={label+', '+cantidad+' cuotas'} onClick={()=>setFiltroMora(valor)} className={(principal&&!rapida?'col-span-3':'col-span-2')+' flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1.5 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand '+(activo?'border-brand bg-brand text-white shadow-sm':color)}>
-                <span className="text-[11px] font-bold leading-tight">{label}</span>
-                <span className="text-base font-extrabold leading-none tabular-nums">{cantidad}</span>
-              </button>
-            })}
-          </div>
-        )}
-
-        {!cargando && !errorCarga && items.length > 0 && (
-          <div className="mb-4">
+  const buscador = (!cargando && !errorCarga && items.length > 0 && (
+          <div className={rapida?"mb-2":"mb-4"}>
             <div className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-surface px-3 shadow-sm focus-within:border-brand">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-5 w-5 shrink-0 text-ink-soft"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
               <input type="search" aria-label="Buscar cliente para cobrar" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none focus:!outline-none focus-visible:!outline-none [&::-webkit-search-cancel-button]:hidden"/>
@@ -208,7 +173,54 @@ export default function ChecklistDelDia({rapida=false}) {
             </div>
             {!!busqueda.trim()&&<p role="status" className="mt-1.5 px-1 text-xs text-ink-soft">{itemsFiltrados.length} {itemsFiltrados.length===1?'cuota encontrada':'cuotas encontradas'} · {grupos.length} {grupos.length===1?'cliente':'clientes'}</p>}
           </div>
+        ))
+  const opcionesRapidas = [
+    ['todos','Todos'],['hoy','Vencen hoy'],['futuras','Próximas'],
+    ['semana','Venc. 1–7 días'],['mes','Venc. 8–30 días'],['mas_mes','Venc. +30 días'],
+  ]
+
+  return (
+    <div className="min-h-screen bg-paper pb-28">
+      <CabeceraCompacta titulo={rapida?"Cobranza rápida":"Cobros del día"} subtitulo={rapida?undefined:hoy.toLocaleDateString('es-PE',{day:'2-digit',month:'long',year:'numeric'})} onVolver={()=>{if(window.history.state?.idx>0)navigate(-1);else navigate('/')}}/>
+
+      <div className={rapida?"mx-auto max-w-lg px-4 py-3":"mx-auto max-w-lg px-4 py-5"}>
+        {rapida&&buscador}
+        {rapida&&!cargando&&!errorCarga&&items.length>0&&<div className="mb-3 grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-2 rounded-xl border border-line bg-surface p-2">
+          <select aria-label="Filtrar cuotas por vencimiento" value={filtroMora} onChange={e=>setFiltroMora(e.target.value)} className="min-h-10 w-full min-w-0 rounded-lg border border-line bg-paper px-2 text-sm font-semibold text-ink focus-visible:outline-brand">
+            {opcionesRapidas.map(([valor,label])=><option key={valor} value={valor}>{label} ({cantidades[valor]||0})</option>)}
+          </select>
+          <div className="min-w-0 text-right"><p className="text-[11px] leading-tight text-ink-soft">Saldo total · {items.length} cuotas</p><p className="money break-words text-sm font-extrabold leading-tight text-brand">{moneda(totalACobrar)}</p></div>
+        </div>}
+        {!rapida && !cargando && !errorCarga && items.length > 0 && (
+          <div className="mb-5 rounded-2xl border border-brand/30 bg-brand-soft p-4 flex items-center justify-between">
+            <div>
+              <p className="text-sm text-brand">Por cobrar hoy</p>
+              <p className="text-xs text-brand/70">{items.length} cuota{items.length > 1 ? 's' : ''}</p>
+            </div>
+            <p className="money text-2xl font-bold text-brand">{moneda(totalACobrar)}</p>
+          </div>
         )}
+
+        {!rapida && !cargando && !errorCarga && items.length > 0 && (
+          <div role="group" aria-label="Filtrar cuotas por vencimiento" className="mb-3 grid grid-cols-6 gap-1.5">
+            {[
+              {valor:'todos',label:'Todos',color:'border-line bg-surface text-brand',principal:true},
+              {valor:'hoy',label:'Vencen hoy',color:'border-gold/20 bg-gold-soft text-gold',principal:true},
+              {valor:'semana',label:'Venc. 1–7 días',color:'border-danger/15 bg-danger-soft text-danger'},
+              {valor:'mes',label:'Venc. 8–30 días',color:'border-danger/15 bg-danger-soft text-danger'},
+              {valor:'mas_mes',label:'Venc. +30 días',color:'border-danger/15 bg-danger-soft text-danger'},
+            ].map(({valor,label,color,principal})=>{
+              const activo=filtroMora===valor
+              const cantidad=cantidades[valor]||0
+              return <button key={valor} type="button" aria-pressed={activo} aria-label={label+', '+cantidad+' cuotas'} onClick={()=>setFiltroMora(valor)} className={(principal?'col-span-3':'col-span-2')+' flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1.5 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand '+(activo?'border-brand bg-brand text-white shadow-sm':color)}>
+                <span className="text-[11px] font-bold leading-tight">{label}</span>
+                <span className="text-base font-extrabold leading-none tabular-nums">{cantidad}</span>
+              </button>
+            })}
+          </div>
+        )}
+
+        {!rapida&&buscador}
 
         {!cargando&&errorCarga&&<div role="alert" className="rounded-xl border border-danger/20 bg-danger-soft p-4 text-center text-sm text-danger">No se pudieron cargar los cobros.<button type="button" onClick={cargar} className="mt-2 block w-full font-bold underline">Reintentar</button></div>}
         {cargando && <p className="text-center text-ink-soft py-10">Cargando...</p>}
