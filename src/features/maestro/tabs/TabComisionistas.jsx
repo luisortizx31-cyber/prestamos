@@ -124,8 +124,18 @@ export default function TabComisionistas() {
                   to={`/comisionistas/${f.uid ?? f.id}`}
                   className="flex min-w-0 flex-1 items-center gap-3 active:opacity-70 transition-opacity"
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand">
+                  <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft text-xs font-bold text-brand">
                     {iniciales(f.nombre)}
+                    {f.fotoUrl && (
+                      <img
+                        key={f.fotoUrl}
+                        src={f.fotoUrl}
+                        alt=""
+                        loading="lazy"
+                        className="absolute inset-0 h-full w-full object-cover"
+                        onError={(e) => { e.currentTarget.style.display = 'none' }}
+                      />
+                    )}
                   </div>
                   <p className="min-w-0 flex-1 truncate font-semibold text-ink">{f.nombre}</p>
                 </Link>
