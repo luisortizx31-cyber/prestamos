@@ -113,26 +113,53 @@ export default function TabCobranza() {
     setResultadoMover(null)
   }
 
+  function salirTraslado() {
+    if (moviendo) return
+    setModoMover(false)
+    setSeleccionados(new Set())
+    setDestino('')
+    setErrorMover(null)
+  }
+
+  function activarTraslado() {
+    if (modoMover) { salirTraslado(); return }
+    setModoMover(true)
+    setSeleccionados(new Set())
+    setDestino('')
+    setErrorMover(null)
+    setResultadoMover(null)
+    setExpandidos(new Set(grupos.filter(([,g])=>g.clientes.length>0).map(([id])=>id)))
+    setLimites({})
+  }
+
+  const destinoId = destino === 'MAESTRO' ? usuarioAuth?.uid : destino
+  const destinoNombre = destino === 'MAESTRO' ? 'Mi cartera (Maestro)' : comisionistas.find(c=>c.id===destinoId)?.nombre
+  const clientesATrasladar = clientes.filter(c=>seleccionados.has(c.id)&&c.comisionistaId!==destinoId)
+  const yaEnDestino = !!destinoId && seleccionados.size > clientesATrasladar.length
+
   async function handleMover() {
-    if (!destino || seleccionados.size === 0) return
+    if (!modoMover || moviendo || !destinoId || !destinoNombre || !clientesATrasladar.length) return
+    const total = clientesATrasladar.length
+    if (!window.confirm(`¿Trasladar ${total} cliente(s) a ${destinoNombre}?`)) return
     setMoviendo(true)
     setErrorMover(null)
+    setResultadoMover(null)
+    let movidos=0
     try {
-      const destinoId = destino === 'MAESTRO' ? usuarioAuth.uid : destino
-      for (const clienteId of seleccionados) {
-        await reasignarCliente(clienteId, destinoId)
+      for (const cliente of clientesATrasladar) {
+        await reasignarCliente(cliente.id, destinoId)
+        movidos++
+        setSeleccionados(prev=>{const next=new Set(prev);next.delete(cliente.id);return next})
       }
-      setResultadoMover(
-        `${seleccionados.size} cliente${seleccionados.size !== 1 ? 's' : ''} movido${
-          seleccionados.size !== 1 ? 's' : ''
-        }.`
-      )
+      setResultadoMover(`${movidos} cliente(s) trasladado(s) a ${destinoNombre}.`)
       setSeleccionados(new Set())
       setDestino('')
+      setModoMover(false)
       await cargar()
     } catch (err) {
-      console.error('[TabCobranza] Error al reasignar:', err)
-      setErrorMover('No se pudo mover a alguno de los clientes. Intenta de nuevo.')
+      console.error('[TabCobranza] Error al trasladar:', err)
+      setErrorMover(`Se trasladaron ${movidos} de ${total} clientes. Revisa los pendientes e inténtalo de nuevo.`)
+      if (movidos) await cargar()
     } finally {
       setMoviendo(false)
     }
@@ -159,7 +186,7 @@ export default function TabCobranza() {
       <div className="mb-3 space-y-2 rounded-xl border border-line bg-surface p-2.5 sm:p-3">
         <label className="block text-sm font-bold">Buscar cliente<input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimites({})}} placeholder="Nombre, DNI o celular" className="mt-1 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm"/></label>
         <label className="block text-xs font-bold text-ink-soft">Cartera<select value={filtroCartera} onChange={e=>{setFiltroCartera(e.target.value);setLimites({})}} className="mt-1 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm"><option value="">Todas las carteras</option><option value={usuarioAuth?.uid||''}>Mi cartera (Maestro)</option>{comisionistas.map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
-        <div className="flex flex-wrap items-center gap-2"><p className="flex-1 text-xs text-ink-soft">{clientesFiltrados.length} clientes</p><button type="button" onClick={()=>{setModoMover(v=>!v);setSeleccionados(new Set());setDestino('')}} disabled={moviendo} className="rounded-lg border border-line px-3 py-2 text-xs font-bold text-brand">{modoMover?'Salir de reasignación':'Reasignar clientes'}</button>
+        <div className="flex flex-wrap items-center gap-2"><p className="flex-1 text-xs text-ink-soft">{clientesFiltrados.length} clientes</p><button type="button" onClick={activarTraslado} disabled={moviendo} aria-pressed={modoMover} aria-controls="panel-traslado-clientes" className={'rounded-lg border px-3 py-2 text-xs font-bold '+(modoMover?'border-brand bg-brand text-white':'border-line text-brand')}>{modoMover?'Salir del traslado':'Trasladar clientes'}</button>
         <BotonExportarExcel
           nombreArchivo="clientes_cobranza"
           nombreHoja="Clientes"
@@ -180,44 +207,26 @@ export default function TabCobranza() {
         </div>
       </div>
 
-      {/* Barra de reasignacion: aparece con al menos un cliente elegido */}
-      {seleccionados.size > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-brand/30 bg-brand-soft p-3">
-          <span className="text-sm font-medium text-ink">
-            {seleccionados.size} seleccionado{seleccionados.size !== 1 ? 's' : ''}
-          </span>
-          <select
-            value={destino}
-            onChange={(e) => setDestino(e.target.value)}
-            className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus-visible:border-brand"
-          >
-            <option value="">Mover a…</option>
-            <option value="MAESTRO">Yo (Maestro)</option>
-            {comisionistas
-              .filter((c) => c.activo !== false)
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre}
-                </option>
-              ))}
-          </select>
-          <button
-            onClick={handleMover}
-            disabled={!destino || moviendo}
-            className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {moviendo ? 'Moviendo…' : 'Mover'}
-          </button>
-          <button
-            onClick={() => {
-              setSeleccionados(new Set())
-              setDestino('')
-            }}
-            className="rounded-lg border border-line px-3 py-2 text-sm text-ink-soft"
-          >
-            Cancelar
-          </button>
-        </div>
+      {modoMover && (
+        <section id="panel-traslado-clientes" className="mb-3 space-y-2 rounded-xl border border-brand/30 bg-brand-soft p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-extrabold text-brand">Trasladar clientes</h3>
+            <span role="status" className="rounded-lg bg-surface px-2 py-1 text-xs font-bold text-brand">{seleccionados.size} seleccionados</span>
+          </div>
+          <p className="text-xs text-ink-soft">Marca los clientes de las carteras y elige el destino.</p>
+          <label className="block text-xs font-bold text-ink-soft">Trasladar a
+            <select value={destino} onChange={e=>setDestino(e.target.value)} disabled={moviendo} className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+              <option value="">Elegir cartera de destino</option>
+              <option value="MAESTRO">Mi cartera (Maestro)</option>
+              {comisionistas.filter(c=>c.activo!==false).map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+          </label>
+          {yaEnDestino&&<p className="text-xs text-ink-soft">Los clientes que ya están en el destino no se trasladarán.</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={handleMover} disabled={moviendo||!destinoId||!clientesATrasladar.length} className="flex-1 rounded-lg bg-brand px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50">{moviendo?'Trasladando…':`Trasladar ${destinoId?clientesATrasladar.length:seleccionados.size} cliente(s)`}</button>
+            <button type="button" onClick={salirTraslado} disabled={moviendo} className="rounded-lg border border-line bg-surface px-3 py-2 text-xs font-bold text-ink-soft">Cancelar</button>
+          </div>
+        </section>
       )}
 
       {errorMover && <p className="mb-3 text-sm text-danger">{errorMover}</p>}
@@ -246,10 +255,10 @@ export default function TabCobranza() {
             {abierto&&<div className="divide-y divide-line">
               {!g.clientes.length&&<p className="p-3 text-sm text-ink-soft">Sin clientes registrados.</p>}
               {g.clientes.slice(0,limite).map(cl=><article key={cl.id} className="flex flex-wrap items-center gap-3 p-3">
-                {modoMover&&<input type="checkbox" checked={seleccionados.has(cl.id)} onChange={()=>toggleSeleccionado(cl.id)} aria-label={'Seleccionar a '+cl.nombre} className="h-5 w-5 shrink-0 accent-brand"/>}
+                {modoMover?<><AvatarBusqueda cliente={cl} onVer={setFoto}/><label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-1"><span className="min-w-0 flex-1"><span className="block break-words text-sm font-bold text-ink">{cl.nombre||'Sin nombre'}</span><EtiquetaEstadoCliente estado={cl.estado}/></span><input type="checkbox" checked={seleccionados.has(cl.id)} onChange={()=>toggleSeleccionado(cl.id)} disabled={moviendo} aria-label={'Seleccionar a '+cl.nombre} className="h-6 w-6 shrink-0 accent-brand"/></label></>:<>
                 <AvatarBusqueda cliente={cl} onVer={setFoto}/>
                 <Link to={'/clientes/'+cl.id} className="min-w-[130px] flex-1"><p className="break-words text-sm font-bold text-ink">{cl.nombre||'Sin nombre'}</p><EtiquetaEstadoCliente estado={cl.estado}/></Link>
-                <div className="flex flex-wrap gap-2"><Link to={'/clientes/'+cl.id+'?seccion=prestamos'} className="rounded-lg border border-brand/20 bg-brand-soft px-3 py-2 text-xs font-bold text-brand">Préstamos ›</Link><Link to={'/clientes/'+cl.id} className="rounded-lg bg-brand px-3 py-2 text-xs font-bold text-white">Ver ficha ›</Link>{construirLinkWhatsapp(cl.telefono)&&<a href={construirLinkWhatsapp(cl.telefono)} target="_blank" rel="noopener noreferrer" aria-label={'WhatsApp de '+cl.nombre} className="rounded-lg border border-success/20 bg-success-soft p-2 text-success"><WhatsappIcon className="h-4 w-4"/></a>}</div>
+                <div className="flex flex-wrap gap-2"><Link to={'/clientes/'+cl.id+'?seccion=prestamos'} className="rounded-lg border border-brand/20 bg-brand-soft px-3 py-2 text-xs font-bold text-brand">Préstamos ›</Link><Link to={'/clientes/'+cl.id} className="rounded-lg bg-brand px-3 py-2 text-xs font-bold text-white">Ver ficha ›</Link>{construirLinkWhatsapp(cl.telefono)&&<a href={construirLinkWhatsapp(cl.telefono)} target="_blank" rel="noopener noreferrer" aria-label={'WhatsApp de '+cl.nombre} className="rounded-lg border border-success/20 bg-success-soft p-2 text-success"><WhatsappIcon className="h-4 w-4"/></a>}</div></>}
               </article>)}
               {g.clientes.length>5&&<div className="flex flex-wrap items-center gap-2 p-3"><p className="flex-1 text-xs text-ink-soft">Mostrando {Math.min(limite,g.clientes.length)} de {g.clientes.length}</p>{limite<g.clientes.length&&<button type="button" onClick={()=>setLimites(prev=>({...prev,[id]:limite+5}))} className="rounded-lg border border-line px-3 py-2 text-xs font-bold text-brand">Ver 5 más</button>}{limite>5&&<button type="button" onClick={()=>setLimites(prev=>({...prev,[id]:5}))} className="text-xs font-bold text-brand">Mostrar menos</button>}</div>}
             </div>}
