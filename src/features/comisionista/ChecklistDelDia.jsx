@@ -1,10 +1,11 @@
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { collectionGroup, query, where, getDocs, doc, getDoc } from 'firebase/firestore'
 import { db } from '../../config/firebase'
 import { useAuth } from '../../context/AuthContext'
 import { ModalCobro } from '../shared/ModalCobro'
+import { numeroVisible } from '../../services/numeracionPrestamos'
 import { ESTADO_CUOTA } from '../../models/prestamo'
 
 // Búsqueda local sobre tu cartera, sin nuevas consultas a Firestore.
@@ -21,16 +22,46 @@ function coincideBusqueda(cuota, busqueda) {
   return false
 }
 
+const saldoCuota = c => Math.max(Number(c.monto || 0) - Number(c.montoPagado || 0), 0)
+const moneda = n => new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
+
+function agruparCobros(cuotas) {
+  const clientes = new Map()
+  for (const cuota of cuotas) {
+    // Los nombres nunca son identificadores; dos homónimos no se mezclan.
+    const clienteId = cuota.clienteId || 'sin-cliente:'+cuota.prestamoId
+    if (!clientes.has(clienteId)) clientes.set(clienteId,{id:clienteId,clienteId:cuota.clienteId,nombre:cuota.clienteNombre,prestamos:new Map(),cantidad:0,total:0})
+    const grupo=clientes.get(clienteId)
+    if(!grupo.prestamos.has(cuota.prestamoId)) grupo.prestamos.set(cuota.prestamoId,{id:cuota.prestamoId,numero:cuota.numeroPrestamo,cuotas:[],total:0})
+    const prestamo=grupo.prestamos.get(cuota.prestamoId)
+    prestamo.cuotas.push(cuota)
+    prestamo.total+=saldoCuota(cuota)
+    grupo.total+=saldoCuota(cuota)
+    grupo.cantidad++
+  }
+  return Array.from(clientes.values(),g=>({...g,prestamos:Array.from(g.prestamos.values())}))
+}
+
 export default function ChecklistDelDia() {
   const { usuarioAuth } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [items, setItems] = useState([])
   const [cargando, setCargando] = useState(true)
+  const [errorCarga,setErrorCarga]=useState(false)
   const [cuotaActiva, setCuotaActiva] = useState(null)
-  const [busqueda, setBusqueda] = useState('')
-  // Filtro por antigüedad de la mora, para no tener que leer cuota por
-  // cuota cuales son las mas urgentes entre muchas vencidas.
-  const [filtroMora, setFiltroMora] = useState('todos') // 'todos' | 'semana' | 'mes' | 'mas_mes'
+  // Se conserva en la entrada del historial (no en URL ni almacenamiento permanente).
+  const vista = usuarioAuth?.uid && location.state?.cobrosDia?.uid===usuarioAuth.uid ? location.state.cobrosDia : {}
+  const busqueda = vista.busqueda || ''
+  const filtroMora = vista.filtroMora || 'todos'
+  const expandidos = vista.expandidos || {}
+  function actualizarVista(cambios) {
+    navigate(location.pathname,{replace:true,state:{...location.state,cobrosDia:{...vista,...cambios,uid:usuarioAuth?.uid}}})
+  }
+  function setBusqueda(valor){actualizarVista({busqueda:valor,expandidos:{}})}
+  function setFiltroMora(valor){actualizarVista({filtroMora:valor})}
+  function estaAbierto(id){return expandidos[id] ?? !!busqueda.trim()}
+  function alternarCliente(id){actualizarVista({expandidos:{...expandidos,[id]:!estaAbierto(id)}})}
 
   useEffect(() => {
     if (!usuarioAuth) return
@@ -40,6 +71,7 @@ export default function ChecklistDelDia() {
 
   async function cargar() {
     setCargando(true)
+    setErrorCarga(false)
     try {
       // Collection group query: busca en TODAS las subcolecciones
       // "cuotas" de TODOS los prestamos, filtrando solo por las del
@@ -58,7 +90,7 @@ export default function ChecklistDelDia() {
       finDeHoy.setHours(23, 59, 59, 999)
 
       const cuotasDeHoy = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
+        .map((d) => ({ ...d.data(), id: d.id, prestamoId: d.ref.parent.parent?.id || d.data().prestamoId }))
         .filter((c) => {
           const fecha = c.fechaVencimiento?.toDate
             ? c.fechaVencimiento.toDate()
@@ -80,8 +112,18 @@ export default function ChecklistDelDia() {
         })
       )
 
+      // El número visible procede del documento real del préstamo,
+      // una lectura por préstamo, no una por cuota ni una por búsqueda.
+      const numerosPorPrestamo={}
+      const prestamoIds=[...new Set(cuotasDeHoy.map(c=>c.prestamoId).filter(Boolean))]
+      await Promise.all(prestamoIds.map(async id=>{
+        try {
+          const snapPrestamo=await getDoc(doc(db,'prestamos',id))
+          if(snapPrestamo.exists())numerosPorPrestamo[id]=numeroVisible(snapPrestamo.data())
+        } catch(err) { console.error('[ChecklistDelDia] Error al leer número de préstamo',err.code) }
+      }))
       const conNombre = cuotasDeHoy
-        .map((c) => ({ ...c, clienteNombre: 'Cliente', ...datosPorCliente[c.clienteId] }))
+        .map((c) => ({ ...c, clienteNombre: 'Cliente', ...datosPorCliente[c.clienteId], numeroPrestamo:numerosPorPrestamo[c.prestamoId]||'Número no disponible' }))
         .sort((a, b) => {
           const fa = a.fechaVencimiento?.toDate ? a.fechaVencimiento.toDate() : new Date(a.fechaVencimiento)
           const fb = b.fechaVencimiento?.toDate ? b.fechaVencimiento.toDate() : new Date(b.fechaVencimiento)
@@ -91,6 +133,7 @@ export default function ChecklistDelDia() {
       setItems(conNombre)
     } catch (err) {
       console.error('[ChecklistDelDia]', err)
+      setErrorCarga(true)
     } finally {
       setCargando(false)
     }
@@ -101,10 +144,7 @@ export default function ChecklistDelDia() {
     cargar() // recarga la lista: la cuota pagada desaparece sola
   }
 
-  const totalACobrar = items.reduce(
-    (acc, c) => acc + Math.max((c.monto || 0) - (c.montoPagado || 0), 0),
-    0
-  )
+  const totalACobrar = items.reduce((acc,c)=>acc+saldoCuota(c),0)
   const hoy = new Date()
 
   // Dias de atraso de cada cuota (0 si vence hoy, sin haber vencido
@@ -125,22 +165,24 @@ export default function ChecklistDelDia() {
 
   const itemsFiltrados = items.filter(c => (filtroMora === 'todos' || baldeMora(diasVencido(c)) === filtroMora) && coincideBusqueda(c, busqueda))
 
+  const grupos = agruparCobros(itemsFiltrados)
+
   return (
-    <div className="min-h-screen bg-paper pb-10">
+    <div className="min-h-screen bg-paper pb-28">
       <CabeceraCompacta titulo="Cobros del día" subtitulo={hoy.toLocaleDateString('es-PE',{day:'2-digit',month:'long',year:'numeric'})} onVolver={()=>{if(window.history.state?.idx>0)navigate(-1);else navigate('/')}}/>
 
       <div className="mx-auto max-w-lg px-4 py-5">
-        {!cargando && items.length > 0 && (
+        {!cargando && !errorCarga && items.length > 0 && (
           <div className="mb-5 rounded-2xl border border-brand/30 bg-brand-soft p-4 flex items-center justify-between">
             <div>
               <p className="text-sm text-brand">Por cobrar hoy</p>
               <p className="text-xs text-brand/70">{items.length} cuota{items.length > 1 ? 's' : ''}</p>
             </div>
-            <p className="money text-2xl font-bold text-brand">S/ {totalACobrar.toFixed(2)}</p>
+            <p className="money text-2xl font-bold text-brand">{moneda(totalACobrar)}</p>
           </div>
         )}
 
-        {!cargando && items.length > 0 && (
+        {!cargando && !errorCarga && items.length > 0 && (
           <div className="mb-4 flex flex-wrap gap-2">
             {[
               { valor: 'todos', label: 'Todos' },
@@ -165,20 +207,21 @@ export default function ChecklistDelDia() {
           </div>
         )}
 
-        {!cargando && items.length > 0 && (
+        {!cargando && !errorCarga && items.length > 0 && (
           <div className="mb-4">
             <div className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-surface px-3 shadow-sm focus-within:border-brand">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-5 w-5 shrink-0 text-ink-soft"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
-              <input type="search" aria-label="Buscar cliente en cobros del día" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none [&::-webkit-search-cancel-button]:hidden"/>
+              <input type="search" aria-label="Buscar cliente en cobros del día" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none focus:!outline-none focus-visible:!outline-none [&::-webkit-search-cancel-button]:hidden"/>
               {busqueda&&<button type="button" aria-label="Limpiar búsqueda" onClick={()=>setBusqueda('')} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-soft"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-4 w-4"><path d="m6 6 12 12M18 6 6 18"/></svg></button>}
             </div>
-            {!!busqueda.trim()&&<p role="status" className="mt-1.5 px-1 text-xs text-ink-soft">{itemsFiltrados.length} {itemsFiltrados.length===1?'cuota encontrada':'cuotas encontradas'}</p>}
+            {!!busqueda.trim()&&<p role="status" className="mt-1.5 px-1 text-xs text-ink-soft">{itemsFiltrados.length} {itemsFiltrados.length===1?'cuota encontrada':'cuotas encontradas'} · {grupos.length} {grupos.length===1?'cliente':'clientes'}</p>}
           </div>
         )}
 
+        {!cargando&&errorCarga&&<div role="alert" className="rounded-xl border border-danger/20 bg-danger-soft p-4 text-center text-sm text-danger">No se pudieron cargar los cobros.<button type="button" onClick={cargar} className="mt-2 block w-full font-bold underline">Reintentar</button></div>}
         {cargando && <p className="text-center text-ink-soft py-10">Cargando...</p>}
 
-        {!cargando && items.length === 0 && (
+        {!cargando && !errorCarga && items.length === 0 && (
           <div className="rounded-2xl border border-dashed border-line p-8 text-center">
             <p className="text-2xl mb-2">🎉</p>
             <p className="text-ink font-medium">No tienes cobros pendientes por hoy</p>
@@ -186,59 +229,59 @@ export default function ChecklistDelDia() {
           </div>
         )}
 
-        {!cargando && items.length > 0 && itemsFiltrados.length === 0 && (
+        {!cargando && !errorCarga && items.length > 0 && itemsFiltrados.length === 0 && (
           <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-ink-soft">
             {busqueda.trim()?'No hay cobros que coincidan con la búsqueda y los filtros.':'No hay ninguna cuota en ese rango de atraso.'}
           </div>
         )}
 
-        <ul className="space-y-3">
-          {itemsFiltrados.map((cuota) => {
-            const dias = diasVencido(cuota)
-            // Con un abono parcial ya registrado, no cuenta como vencida
-            // aunque la fecha haya pasado — solo falta la diferencia.
-            const tieneAbono = cuota.montoPagado > 0
-            const vencida = dias > 0 && !tieneAbono
-            const montoMostrar = tieneAbono ? cuota.monto - cuota.montoPagado : cuota.monto
-
-            return (
-              <li
-                key={cuota.prestamoId+'-'+cuota.id}
-                className={`rounded-2xl border p-4 ${
-                  vencida
-                    ? 'border-danger/30 bg-danger-soft'
-                    : tieneAbono
-                    ? 'border-brand/30 bg-brand-soft'
-                    : 'border-line bg-surface'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <Link to={`/clientes/${cuota.clienteId}`} className="min-w-0">
-                    <p className="font-medium text-ink truncate">{cuota.clienteNombre}</p>
-                    <p className={`text-xs ${vencida ? 'text-danger font-semibold' : 'text-ink-soft'}`}>
-                      Cuota {cuota.numero} ·{' '}
-                      {vencida ? `VENCIDA hace ${dias} dia${dias !== 1 ? 's' : ''}` : dias > 0 ? `Vencio hace ${dias} dia${dias !== 1 ? 's' : ''}` : 'Vence hoy'}
-                    </p>
-                    {tieneAbono && (
-                      <p className="text-xs text-brand">Abonado S/ {cuota.montoPagado.toFixed(2)}</p>
-                    )}
-                  </Link>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="money font-semibold text-ink">S/ {montoMostrar.toFixed(2)}</span>
-                    <button
-                      onClick={() => setCuotaActiva(cuota)}
-                      className={`rounded-xl px-3 py-2 text-sm font-medium text-white active:scale-95 transition-transform ${
-                        vencida ? 'bg-danger' : 'bg-brand'
-                      }`}
-                    >
-                      Cobrar
-                    </button>
-                  </div>
-                </div>
-              </li>
-            )
+        {!cargando && !errorCarga && <ul className="space-y-3">
+          {grupos.map(grupo=>{
+            const abierto=estaAbierto(grupo.id)
+            const vencidas=grupo.prestamos.reduce((n,p)=>n+p.cuotas.filter(c=>diasVencido(c)>0).length,0)
+            return <li key={grupo.id} className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
+              <button type="button" aria-expanded={abierto} onClick={()=>alternarCliente(grupo.id)} className="flex w-full items-center gap-3 p-3 text-left">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-bold text-brand">{(grupo.nombre||'?').trim().slice(0,1).toUpperCase()}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-base font-extrabold text-ink">{grupo.nombre}</span>
+                  <span className="block text-xs font-medium text-ink-soft">{grupo.cantidad} {grupo.cantidad===1?'cuota':'cuotas'}{vencidas>0&&<span className="text-danger"> · {vencidas} {vencidas===1?'vencida':'vencidas'}</span>}</span>
+                </span>
+                <span className="shrink-0 text-right font-extrabold text-brand money text-sm">{moneda(grupo.total)}</span>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={'h-5 w-5 shrink-0 text-brand '+(abierto?'rotate-180':'')}><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              {abierto&&<div className="space-y-3 border-t border-line p-3">
+                {grupo.clienteId&&<Link to={`/clientes/${grupo.clienteId}`} state={{desdeCobrosDia:true,cobrosDia:vista}} className="block text-right text-xs font-bold text-brand">Ver ficha del cliente ›</Link>}
+                {grupo.prestamos.map(prestamo=><section key={prestamo.id} className="overflow-hidden rounded-xl border border-line bg-paper">
+                  <header className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                    <h3 className="text-sm font-extrabold text-brand">Préstamo {prestamo.numero}</h3>
+                    <span className="money text-sm font-bold text-ink">{moneda(prestamo.total)}</span>
+                  </header>
+                  <ul className="space-y-1.5 px-2 pb-2">
+                    {prestamo.cuotas.map(cuota=>{
+                      const dias=diasVencido(cuota)
+                      const tieneAbono=cuota.montoPagado>0
+                      const vencida=dias>0&&!tieneAbono
+                      return <li key={cuota.id} className={'rounded-lg border p-2.5 '+(vencida?'border-danger/20 bg-danger-soft':tieneAbono?'border-brand/20 bg-brand-soft':'border-line bg-surface')}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-bold text-ink">Cuota {cuota.numero}</p>
+                            <p className={'text-xs '+(dias>0?'font-semibold text-danger':'text-ink-soft')}>{dias>0?dias+' '+(dias===1?'día':'días')+' de atraso':'Vence hoy'}</p>
+                            {tieneAbono&&<p className="text-xs text-brand">Abonado {moneda(Number(cuota.montoPagado))}</p>}
+                          </div>
+                          <span className="money shrink-0 whitespace-nowrap text-sm font-bold text-ink">{moneda(saldoCuota(cuota))}</span>
+                          <button type="button" onClick={()=>setCuotaActiva(cuota)} className={'shrink-0 rounded-lg px-3 py-2 text-sm font-bold text-white '+(vencida?'bg-danger':'bg-brand')}>Cobrar</button>
+                        </div>
+                      </li>
+                    })}
+                  </ul>
+                  {prestamo.id&&<Link to={`/prestamos/${prestamo.id}/cuotas`} state={{desdeCobrosDia:true,cobrosDia:vista}} onClick={()=>window.scrollTo(0,0)} className="flex items-center justify-center gap-2 border-t border-line bg-surface px-3 py-2.5 text-sm font-bold text-brand">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-5 w-5 shrink-0"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>Ver cronograma <span aria-hidden="true">›</span>
+                  </Link>}
+                </section>)}
+              </div>}
+            </li>
           })}
-        </ul>
+        </ul>}
       </div>
 
       {cuotaActiva && (

@@ -1,3 +1,4 @@
+import { numeroVisible } from '../../services/numeracionPrestamos'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
@@ -21,7 +22,9 @@ export default function ChecklistCuotas() {
   // RegistroPrestamo.jsx), "atras" no debe volver al formulario ya
   // vacio ni al detalle del cliente: va directo al panel.
   function volver() {
-    if (location.state?.volverAlPanel) {
+    if (location.state?.desdeCobrosDia && !(window.history.state?.idx>0)) {
+      navigate('/checklist-dia',{replace:true,state:{cobrosDia:location.state.cobrosDia}})
+    } else if (location.state?.volverAlPanel) {
       navigate('/')
     } else {
       navigate(-1)
@@ -134,6 +137,7 @@ export default function ChecklistCuotas() {
     <div className="min-h-screen bg-paper pb-10">
       <CabeceraCompacta titulo="Cronograma de cobro" subtitulo={clienteNombre||undefined} onVolver={volver}/>
       <section className="border-b border-line bg-surface px-4 py-3">
+        {prestamo&&<p className="mb-1 text-sm font-bold text-brand">Préstamo {numeroVisible(prestamo)}</p>}
         <p className="mb-2 text-base font-extrabold text-ink">{prestamo?`S/ ${(prestamo.montoPrestado||0).toFixed(2)}`:'…'}{prestamo&&<span className="ml-2 text-xs font-normal text-ink-soft">· {TIPO_CUOTA_LABELS[prestamo.tipoCuota]}</span>}</p>
         <div className="space-y-1.5">
           <div className="flex justify-between text-xs text-ink-soft">
