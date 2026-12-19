@@ -23,7 +23,7 @@ export default function ChecklistCuotas() {
   // vacio ni al detalle del cliente: va directo al panel.
   function volver() {
     if (location.state?.desdeCobrosDia && !(window.history.state?.idx>0)) {
-      navigate('/checklist-dia',{replace:true,state:{cobrosDia:location.state.cobrosDia}})
+      navigate(location.state.rutaCobros==='/cobranza-rapida'?'/cobranza-rapida':'/checklist-dia',{replace:true,state:{cobrosDia:location.state.cobrosDia}})
     } else if (location.state?.volverAlPanel) {
       navigate('/')
     } else {

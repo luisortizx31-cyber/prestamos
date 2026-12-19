@@ -14,7 +14,7 @@ import { validarPin } from '../../utils/authVirtual'
  * @param {Function} props.onConfirmar
  * @param {Function} props.onCancelar
  */
-export function ConfirmarClaveMaestro({ onConfirmar, onCancelar }) {
+export function ConfirmarClaveMaestro({ onConfirmar, onCancelar, mensaje }) {
   const { perfil } = useAuth()
   const [pin, setPin] = useState('')
   const [verificando, setVerificando] = useState(false)
@@ -50,8 +50,7 @@ export function ConfirmarClaveMaestro({ onConfirmar, onCancelar }) {
           Confirmacion de Maestro
         </p>
         <p className="text-sm text-ink-soft mb-4">
-          Este cliente no es tuyo. Ingresa tu PIN para confirmar que quieres
-          registrar este cobro.
+          {mensaje||'Este cliente no es tuyo. Ingresa tu PIN para confirmar que quieres registrar este cobro.'}
         </p>
         <input
           type="password"

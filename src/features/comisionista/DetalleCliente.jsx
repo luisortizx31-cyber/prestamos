@@ -216,7 +216,7 @@ export default function DetalleCliente() {
           if(prestamoSeleccionadoId){volverListaPrestamos();return}
           if(solicitudOrigen){volverSolicitud();return}
           if(pantallaPrestamos||pantallaHistorial){volverFicha();return}
-          if(location.state?.desdeCobrosDia&&!esMaestro){navigate('/checklist-dia',{replace:true,state:{cobrosDia:location.state.cobrosDia}});window.scrollTo(0,0);return}
+          if(location.state?.desdeCobrosDia){navigate(location.state.rutaCobros==='/cobranza-rapida'?'/cobranza-rapida':esMaestro?'/?vista=inicio':'/checklist-dia',{replace:true,state:{cobrosDia:location.state.cobrosDia}});window.scrollTo(0,0);return}
           if(esMaestro){navigate('/?vista=clientes',{replace:true});window.scrollTo(0,0);return}
           const vista='clientes'
           const params=new URLSearchParams({vista})

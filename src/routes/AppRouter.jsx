@@ -78,6 +78,8 @@ export function AppRouter() {
           }
         />
 
+        <Route path="/cobranza-rapida" element={<ProtectedRoute allowedRoles={[ROLES.MASTER, ROLES.COLLECTOR]}><ChecklistDelDia key="rapida" rapida /></ProtectedRoute>} />
+
         <Route
           path="/cambiar-pin"
           element={
