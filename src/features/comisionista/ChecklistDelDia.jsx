@@ -7,12 +7,27 @@ import { useAuth } from '../../context/AuthContext'
 import { ModalCobro } from '../shared/ModalCobro'
 import { ESTADO_CUOTA } from '../../models/prestamo'
 
+// Búsqueda local sobre tu cartera, sin nuevas consultas a Firestore.
+function coincideBusqueda(cuota, busqueda) {
+  const normalizar = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+  const termino = normalizar(busqueda)
+  if (!termino) return true
+  const nombre = normalizar(cuota.clienteNombre)
+  if (termino.split(/\s+/).every(palabra => nombre.includes(palabra))) return true
+  if (/^[\d\s()+.-]+$/.test(termino)) {
+    const numero = termino.replace(/\D/g, '')
+    return !!numero && [cuota.clienteDni, cuota.clienteTelefono].some(v => String(v ?? '').replace(/\D/g, '').includes(numero))
+  }
+  return false
+}
+
 export default function ChecklistDelDia() {
   const { usuarioAuth } = useAuth()
   const navigate = useNavigate()
   const [items, setItems] = useState([])
   const [cargando, setCargando] = useState(true)
   const [cuotaActiva, setCuotaActiva] = useState(null)
+  const [busqueda, setBusqueda] = useState('')
   // Filtro por antigüedad de la mora, para no tener que leer cuota por
   // cuota cuales son las mas urgentes entre muchas vencidas.
   const [filtroMora, setFiltroMora] = useState('todos') // 'todos' | 'semana' | 'mes' | 'mas_mes'
@@ -54,18 +69,19 @@ export default function ChecklistDelDia() {
       // Traer el nombre de cada cliente involucrado (una sola vez por
       // clienteId, no por cuota, para no repetir lecturas).
       const clienteIds = [...new Set(cuotasDeHoy.map((c) => c.clienteId).filter(Boolean))]
-      const nombresPorCliente = {}
+      const datosPorCliente = {}
       await Promise.all(
         clienteIds.map(async (id) => {
           const snapCliente = await getDoc(doc(db, 'clientes', id))
           if (snapCliente.exists()) {
-            nombresPorCliente[id] = snapCliente.data().nombre
+            const { nombre, dni, telefono } = snapCliente.data()
+            datosPorCliente[id] = { clienteNombre: nombre || 'Cliente', clienteDni: dni, clienteTelefono: telefono }
           }
         })
       )
 
       const conNombre = cuotasDeHoy
-        .map((c) => ({ ...c, clienteNombre: nombresPorCliente[c.clienteId] || 'Cliente' }))
+        .map((c) => ({ ...c, clienteNombre: 'Cliente', ...datosPorCliente[c.clienteId] }))
         .sort((a, b) => {
           const fa = a.fechaVencimiento?.toDate ? a.fechaVencimiento.toDate() : new Date(a.fechaVencimiento)
           const fb = b.fechaVencimiento?.toDate ? b.fechaVencimiento.toDate() : new Date(b.fechaVencimiento)
@@ -107,8 +123,7 @@ export default function ChecklistDelDia() {
     return 'mas_mes'
   }
 
-  const itemsFiltrados =
-    filtroMora === 'todos' ? items : items.filter((c) => baldeMora(diasVencido(c)) === filtroMora)
+  const itemsFiltrados = items.filter(c => (filtroMora === 'todos' || baldeMora(diasVencido(c)) === filtroMora) && coincideBusqueda(c, busqueda))
 
   return (
     <div className="min-h-screen bg-paper pb-10">
@@ -150,6 +165,17 @@ export default function ChecklistDelDia() {
           </div>
         )}
 
+        {!cargando && items.length > 0 && (
+          <div className="mb-4">
+            <div className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-surface px-3 shadow-sm focus-within:border-brand">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-5 w-5 shrink-0 text-ink-soft"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
+              <input type="search" aria-label="Buscar cliente en cobros del día" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none [&::-webkit-search-cancel-button]:hidden"/>
+              {busqueda&&<button type="button" aria-label="Limpiar búsqueda" onClick={()=>setBusqueda('')} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-soft"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-4 w-4"><path d="m6 6 12 12M18 6 6 18"/></svg></button>}
+            </div>
+            {!!busqueda.trim()&&<p role="status" className="mt-1.5 px-1 text-xs text-ink-soft">{itemsFiltrados.length} {itemsFiltrados.length===1?'cuota encontrada':'cuotas encontradas'}</p>}
+          </div>
+        )}
+
         {cargando && <p className="text-center text-ink-soft py-10">Cargando...</p>}
 
         {!cargando && items.length === 0 && (
@@ -162,7 +188,7 @@ export default function ChecklistDelDia() {
 
         {!cargando && items.length > 0 && itemsFiltrados.length === 0 && (
           <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-ink-soft">
-            No hay ninguna cuota en ese rango de atraso.
+            {busqueda.trim()?'No hay cobros que coincidan con la búsqueda y los filtros.':'No hay ninguna cuota en ese rango de atraso.'}
           </div>
         )}
 
@@ -177,7 +203,7 @@ export default function ChecklistDelDia() {
 
             return (
               <li
-                key={cuota.id}
+                key={cuota.prestamoId+'-'+cuota.id}
                 className={`rounded-2xl border p-4 ${
                   vencida
                     ? 'border-danger/30 bg-danger-soft'
