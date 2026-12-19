@@ -152,14 +152,14 @@ export default function TabCobranza() {
 
   return (
     <div>
-      <div className="mb-4"><p className="text-xs font-bold uppercase tracking-wide text-brand">Gestión de cartera</p><h2 className="text-xl font-extrabold">Todos los clientes</h2><p className="text-xs text-ink-soft">Consulta las carteras y entra a la ficha de cada cliente.</p></div>
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {[['Clientes registrados',clientes.length],['Comisionistas',comisionistas.length],['Clientes de mi cartera',clientes.filter(c=>c.comisionistaId===usuarioAuth?.uid).length]].map(([label,n])=><div key={label} className="rounded-xl border border-line bg-surface p-3"><p className="text-xs text-ink-soft">{label}</p><p className="money mt-1 text-xl font-extrabold text-brand">{n}</p></div>)}
+      <h2 className="mb-2 text-lg font-extrabold text-ink">Todos los clientes</h2>
+      <div className="mb-3 grid grid-cols-3 divide-x divide-line overflow-hidden rounded-xl border border-line bg-surface" aria-label="Resumen de clientes">
+        {[['Clientes',clientes.length],['Comisionistas',comisionistas.length],['Mi cartera',clientes.filter(c=>c.comisionistaId===usuarioAuth?.uid).length]].map(([label,n])=><div key={label} className="min-w-0 px-1 py-2 text-center sm:px-3 sm:py-3"><p className="money text-xl font-extrabold leading-tight text-brand">{n}</p><p className="mt-0.5 text-xs leading-tight text-ink-soft">{label}</p></div>)}
       </div>
-      <div className="mb-4 space-y-2 rounded-xl border border-line bg-surface p-3">
-        <label className="block text-sm font-bold">Buscar cliente<input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimites({})}} placeholder="Nombre, DNI o celular" className="mt-1 w-full rounded-lg border border-line bg-paper p-3 text-sm"/></label>
-        <label className="block text-xs font-bold text-ink-soft">Cartera<select value={filtroCartera} onChange={e=>{setFiltroCartera(e.target.value);setLimites({})}} className="mt-1 w-full rounded-lg border border-line bg-paper p-2.5 text-sm"><option value="">Todas las carteras</option><option value={usuarioAuth?.uid||''}>Mi cartera (Maestro)</option>{comisionistas.map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
-        <div className="flex flex-wrap items-center gap-2"><p className="flex-1 text-xs text-ink-soft">{clientesFiltrados.length} clientes encontrados</p><button type="button" onClick={()=>{setModoMover(v=>!v);setSeleccionados(new Set());setDestino('')}} disabled={moviendo} className="rounded-lg border border-line px-3 py-2 text-xs font-bold text-brand">{modoMover?'Salir de reasignación':'Reasignar clientes'}</button>
+      <div className="mb-3 space-y-2 rounded-xl border border-line bg-surface p-2.5 sm:p-3">
+        <label className="block text-sm font-bold">Buscar cliente<input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimites({})}} placeholder="Nombre, DNI o celular" className="mt-1 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm"/></label>
+        <label className="block text-xs font-bold text-ink-soft">Cartera<select value={filtroCartera} onChange={e=>{setFiltroCartera(e.target.value);setLimites({})}} className="mt-1 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm"><option value="">Todas las carteras</option><option value={usuarioAuth?.uid||''}>Mi cartera (Maestro)</option>{comisionistas.map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+        <div className="flex flex-wrap items-center gap-2"><p className="flex-1 text-xs text-ink-soft">{clientesFiltrados.length} clientes</p><button type="button" onClick={()=>{setModoMover(v=>!v);setSeleccionados(new Set());setDestino('')}} disabled={moviendo} className="rounded-lg border border-line px-3 py-2 text-xs font-bold text-brand">{modoMover?'Salir de reasignación':'Reasignar clientes'}</button>
         <BotonExportarExcel
           nombreArchivo="clientes_cobranza"
           nombreHoja="Clientes"
@@ -239,8 +239,8 @@ export default function TabCobranza() {
             <div className="flex items-center gap-3 bg-brand-soft p-3">
               <AvatarBusqueda cliente={g} onVer={setFoto}/>
               <button type="button" aria-expanded={abierto} onClick={()=>toggleExpandido(id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                <span className="min-w-0 flex-1"><span className="block text-xs text-ink-soft">{id===usuarioAuth?.uid?'Cartera propia':'Comisionista'}</span><span className="block break-words font-bold text-brand">{g.nombre||'Sin nombre'}</span></span>
-                <span className="shrink-0 text-xs font-bold text-brand">{g.clientes.length} clientes</span><span className="rounded-lg border border-brand/20 bg-surface px-2 py-1 text-xs font-bold text-brand">{abierto?'⌃':'Ver ⌄'}</span>
+                <span className="min-w-0 flex-1"><span className="block break-words text-sm font-bold leading-snug text-brand">{g.nombre||'Sin nombre'}</span><span className="mt-0.5 block text-xs text-ink-soft">{id===usuarioAuth?.uid?'Cartera propia':'Comisionista'} · {g.clientes.length} {g.clientes.length===1?'cliente':'clientes'}</span></span>
+                <span className="shrink-0 rounded-lg border border-brand/20 bg-surface px-2 py-1 text-xs font-bold text-brand">{abierto?'⌃':'Ver ⌄'}</span>
               </button>
             </div>
             {abierto&&<div className="divide-y divide-line">
