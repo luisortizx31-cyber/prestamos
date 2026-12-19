@@ -212,14 +212,14 @@ export default function PanelMaestro() {
   return (
     <div className="panel-maestro panel-adaptable min-h-screen bg-paper pb-10">
       <MenuPantalla items={MENU_MAESTRO.map(t=>({...t,contador:t.id==='solicitudes'?pendientes.solicitudes:t.id==='conciliacion'?pendientes.cobros+pendientes.recalendarizaciones:0}))} activo={tabActiva==='reportes'&&params.get('modulo')==='comision'?'comisiones':tabActiva==='reportes'&&params.get('modulo')==='movimientos'?'movimientos':tabActiva} onSelect={setTabActiva}/>
-      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3">
+      {tab.id==='clientes' ? <header className="flex items-center justify-between gap-3 border-b border-line bg-surface px-4 py-2.5"><h1 className="text-lg font-extrabold text-ink">Clientes</h1><div className="flex items-center gap-2"><button type="button" onClick={()=>setTabActiva('inicio')} className="flex min-h-9 items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink-soft"><span aria-hidden="true">‹</span> Volver</button><details className="relative"><summary aria-label="Opciones de pantalla y sesión" className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-lg border border-line text-lg font-bold text-ink-soft">⋯</summary><div className="absolute right-0 top-full z-40 mt-2 min-w-[170px] space-y-2 rounded-xl border border-line bg-surface p-3 shadow-lg"><p className="text-xs font-semibold text-ink-soft">Vista de pantalla</p><PreferenciasPantalla compacto/><button type="button" onClick={()=>logout()} className="w-full rounded-lg border border-line px-3 py-2 text-left text-xs font-semibold text-ink-soft">Cerrar sesión</button></div></details></div></header> : <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3">
         <h1 className="text-base font-extrabold text-ink">{tab.label}</h1>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <PreferenciasPantalla compacto/>
           {tab.id !== 'inicio' && <button onClick={()=>setTabActiva('inicio')} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft active:scale-95">🏠 <span className="text-xs font-medium">Volver</span></button>}
           <button onClick={()=>logout()} className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink-soft">Cerrar sesión</button>
         </div>
-      </header>
+      </header>}
 
       {estadoPush.soportado && estadoPush.permiso === 'denied' && !estadoPush.activado && (
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-3">

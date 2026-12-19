@@ -179,14 +179,16 @@ export default function TabCobranza() {
 
   return (
     <div>
-      <h2 className="mb-2 text-lg font-extrabold text-ink">Todos los clientes</h2>
-      <div className="mb-3 grid grid-cols-3 divide-x divide-line overflow-hidden rounded-xl border border-line bg-surface" aria-label="Resumen de clientes">
+      <div className="mb-3 grid grid-cols-3 divide-x divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-sm" aria-label="Resumen de todos los clientes">
         {[['Clientes',clientes.length],['Comisionistas',comisionistas.length],['Mi cartera',clientes.filter(c=>c.comisionistaId===usuarioAuth?.uid).length]].map(([label,n])=><div key={label} className="min-w-0 px-1 py-2 text-center sm:px-3 sm:py-3"><p className="money text-xl font-extrabold leading-tight text-brand">{n}</p><p className="mt-0.5 text-xs leading-tight text-ink-soft">{label}</p></div>)}
       </div>
-      <div className="mb-3 space-y-2 rounded-xl border border-line bg-surface p-2.5 sm:p-3">
-        <label className="block text-sm font-bold">Buscar cliente<input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimites({})}} placeholder="Nombre, DNI o celular" className="mt-1 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm"/></label>
-        <label className="block text-xs font-bold text-ink-soft">Cartera<select value={filtroCartera} onChange={e=>{setFiltroCartera(e.target.value);setLimites({})}} className="mt-1 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm"><option value="">Todas las carteras</option><option value={usuarioAuth?.uid||''}>Mi cartera (Maestro)</option>{comisionistas.map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
-        <div className="flex flex-wrap items-center gap-2"><p className="flex-1 text-xs text-ink-soft">{clientesFiltrados.length} clientes</p><button type="button" onClick={activarTraslado} disabled={moviendo} aria-pressed={modoMover} aria-controls="panel-traslado-clientes" className={'rounded-lg border px-3 py-2 text-xs font-bold '+(modoMover?'border-brand bg-brand text-white':'border-line text-brand')}>{modoMover?'Salir del traslado':'Trasladar clientes'}</button>
+      <div className="mb-3 space-y-2.5 rounded-xl border border-line bg-surface p-3 shadow-sm">
+        <div className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-paper px-3 focus-within:border-brand">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-5 w-5 shrink-0 text-ink-soft"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
+          <input type="search" aria-label="Buscar cliente" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimites({})}} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-2 text-sm text-ink outline-none"/>
+        </div>
+        <label className="flex items-center gap-3 text-xs font-medium text-ink-soft"><span className="shrink-0">Cartera</span><select value={filtroCartera} onChange={e=>{setFiltroCartera(e.target.value);setLimites({})}} className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-2.5 py-2 text-sm text-ink"><option value="">Todas las carteras</option><option value={usuarioAuth?.uid||''}>Mi cartera (Maestro)</option>{comisionistas.map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5"><p role="status" className="min-w-0 flex-1 text-xs font-medium text-ink-soft">{clientesFiltrados.length} {clientesFiltrados.length===1?'cliente':'clientes'}</p><button type="button" onClick={activarTraslado} disabled={moviendo} aria-pressed={modoMover} aria-controls="panel-traslado-clientes" className={'min-h-9 rounded-lg border px-2.5 py-2 text-xs font-bold '+(modoMover?'border-brand bg-brand text-white':'border-brand/20 bg-brand-soft text-brand')}>{modoMover?'Salir del traslado':'Trasladar clientes'}</button>
         <BotonExportarExcel
           nombreArchivo="clientes_cobranza"
           nombreHoja="Clientes"
@@ -244,21 +246,27 @@ export default function TabCobranza() {
         {grupos.map(([id,g])=>{
           const abierto=!!busqueda.trim()||!!filtroCartera||expandidos.has(id)
           const limite=limites[id]||5
-          return <section key={id} className="overflow-hidden rounded-xl border border-line bg-surface">
-            <div className="flex items-center gap-3 bg-brand-soft p-3">
+          return <section key={id} className="overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
+            <div className={'flex items-center gap-3 px-3 py-2.5 '+(abierto?'border-b border-line bg-brand-soft':'bg-surface')}>
               <AvatarBusqueda cliente={g} onVer={setFoto}/>
               <button type="button" aria-expanded={abierto} onClick={()=>toggleExpandido(id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                 <span className="min-w-0 flex-1"><span className="block break-words text-sm font-bold leading-snug text-brand">{g.nombre||'Sin nombre'}</span><span className="mt-0.5 block text-xs text-ink-soft">{id===usuarioAuth?.uid?'Cartera propia':'Comisionista'} · {g.clientes.length} {g.clientes.length===1?'cliente':'clientes'}</span></span>
-                <span className="shrink-0 rounded-lg border border-brand/20 bg-surface px-2 py-1 text-xs font-bold text-brand">{abierto?'⌃':'Ver ⌄'}</span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-brand/20 bg-surface text-brand" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={'h-4 w-4 '+(abierto?'rotate-180':'')}><path d="m6 9 6 6 6-6"/></svg></span>
               </button>
             </div>
             {abierto&&<div className="divide-y divide-line">
               {!g.clientes.length&&<p className="p-3 text-sm text-ink-soft">Sin clientes registrados.</p>}
-              {g.clientes.slice(0,limite).map(cl=><article key={cl.id} className="flex flex-wrap items-center gap-3 p-3">
+              {g.clientes.slice(0,limite).map(cl=><article key={cl.id} className={modoMover?'flex items-center gap-3 p-3':'flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between'}>
                 {modoMover?<><AvatarBusqueda cliente={cl} onVer={setFoto}/><label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-1"><span className="min-w-0 flex-1"><span className="block break-words text-sm font-bold text-ink">{cl.nombre||'Sin nombre'}</span><EtiquetaEstadoCliente estado={cl.estado}/></span><input type="checkbox" checked={seleccionados.has(cl.id)} onChange={()=>toggleSeleccionado(cl.id)} disabled={moviendo} aria-label={'Seleccionar a '+cl.nombre} className="h-6 w-6 shrink-0 accent-brand"/></label></>:<>
-                <AvatarBusqueda cliente={cl} onVer={setFoto}/>
-                <Link to={'/clientes/'+cl.id} className="min-w-[130px] flex-1"><p className="break-words text-sm font-bold text-ink">{cl.nombre||'Sin nombre'}</p><EtiquetaEstadoCliente estado={cl.estado}/></Link>
-                <div className="flex flex-wrap gap-2"><Link to={'/clientes/'+cl.id+'?seccion=prestamos'} className="rounded-lg border border-brand/20 bg-brand-soft px-3 py-2 text-xs font-bold text-brand">Préstamos ›</Link><Link to={'/clientes/'+cl.id} className="rounded-lg bg-brand px-3 py-2 text-xs font-bold text-white">Ver ficha ›</Link>{construirLinkWhatsapp(cl.telefono)&&<a href={construirLinkWhatsapp(cl.telefono)} target="_blank" rel="noopener noreferrer" aria-label={'WhatsApp de '+cl.nombre} className="rounded-lg border border-success/20 bg-success-soft p-2 text-success"><WhatsappIcon className="h-4 w-4"/></a>}</div></>}
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <AvatarBusqueda cliente={cl} onVer={setFoto}/>
+                  <Link to={'/clientes/'+cl.id} className="min-w-0 flex-1"><p className="break-words text-sm font-bold leading-snug text-ink">{cl.nombre||'Sin nombre'}</p><div className="mt-1"><EtiquetaEstadoCliente estado={cl.estado}/></div></Link>
+                </div>
+                <div className="flex w-full items-stretch gap-2 sm:w-auto sm:shrink-0">
+                  <Link to={'/clientes/'+cl.id+'?seccion=prestamos'} className="flex min-h-9 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-brand/20 bg-surface px-2 py-2 text-center text-xs font-bold text-brand sm:flex-none sm:px-3">Préstamos</Link>
+                  <Link to={'/clientes/'+cl.id} className="flex min-h-9 flex-1 items-center justify-center whitespace-nowrap rounded-lg bg-brand px-2 py-2 text-center text-xs font-bold text-white sm:flex-none sm:px-3">Ver ficha <span aria-hidden="true" className="ml-1">›</span></Link>
+                  {construirLinkWhatsapp(cl.telefono)&&<a href={construirLinkWhatsapp(cl.telefono)} target="_blank" rel="noopener noreferrer" aria-label={'WhatsApp de '+cl.nombre} className="flex w-10 shrink-0 items-center justify-center rounded-lg border border-success/20 bg-success-soft text-success"><WhatsappIcon className="h-5 w-5"/></a>}
+                </div></>}
               </article>)}
               {g.clientes.length>5&&<div className="flex flex-wrap items-center gap-2 p-3"><p className="flex-1 text-xs text-ink-soft">Mostrando {Math.min(limite,g.clientes.length)} de {g.clientes.length}</p>{limite<g.clientes.length&&<button type="button" onClick={()=>setLimites(prev=>({...prev,[id]:limite+5}))} className="rounded-lg border border-line px-3 py-2 text-xs font-bold text-brand">Ver 5 más</button>}{limite>5&&<button type="button" onClick={()=>setLimites(prev=>({...prev,[id]:5}))} className="text-xs font-bold text-brand">Mostrar menos</button>}</div>}
             </div>}
