@@ -41,6 +41,8 @@ export default function TabCobranza() {
   const [moviendo, setMoviendo] = useState(false)
   const [errorMover, setErrorMover] = useState(null)
   const [resultadoMover, setResultadoMover] = useState(null)
+  const destinoId = destino === 'MAESTRO' ? usuarioAuth?.uid : destino
+  const excluirDestino = modoMover && !!destinoId
 
   async function cargar() {
     setCargando(true)
@@ -73,8 +75,8 @@ export default function TabCobranza() {
   const clientesFiltrados = useMemo(() => {
     const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
     const termino=normalizar(busqueda)
-    return clientes.filter(c=>(!filtroCartera||c.comisionistaId===filtroCartera)&&(!termino||[c.nombre,c.dni,c.telefono].some(v=>termino.split(/\s+/).every(palabra=>normalizar(v).includes(palabra)))))
-  }, [clientes,busqueda,filtroCartera])
+    return clientes.filter(c=>(!excluirDestino||c.comisionistaId!==destinoId)&&(!filtroCartera||c.comisionistaId===filtroCartera)&&(!termino||[c.nombre,c.dni,c.telefono].some(v=>termino.split(/\s+/).every(palabra=>normalizar(v).includes(palabra)))))
+  }, [clientes,busqueda,filtroCartera,excluirDestino,destinoId])
 
   // Agrupar por comisionista
   const grupos = useMemo(() => {
@@ -93,8 +95,8 @@ export default function TabCobranza() {
     })
     // Si hay busqueda activa, solo mostramos comisionistas con
     // resultados (para no mostrar grupos vacios mientras se busca).
-    return Object.entries(mapa).filter(([id,g])=>(!filtroCartera||id===filtroCartera)&&(!busqueda.trim()||g.clientes.length>0)).sort((a,b)=>a[1].nombre?.localeCompare(b[1].nombre||'','es')||0).map(([id,g])=>[id,{...g,clientes:g.clientes.sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||''),'es'))}])
-  }, [comisionistas, clientesFiltrados, busqueda, usuarioAuth,filtroCartera])
+    return Object.entries(mapa).filter(([id,g])=>(!excluirDestino||id!==destinoId)&&(!filtroCartera||id===filtroCartera)&&(!(busqueda.trim()||modoMover)||g.clientes.length>0)).sort((a,b)=>a[1].nombre?.localeCompare(b[1].nombre||'','es')||0).map(([id,g])=>[id,{...g,clientes:g.clientes.sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||''),'es'))}])
+  }, [comisionistas, clientesFiltrados, busqueda, usuarioAuth,filtroCartera,modoMover,excluirDestino,destinoId])
 
   function toggleExpandido(comisionistaId) {
     setExpandidos((prev) => {
@@ -105,6 +107,7 @@ export default function TabCobranza() {
   }
 
   function toggleSeleccionado(clienteId) {
+    if (moviendo || (excluirDestino && clientes.some(c=>c.id===clienteId&&c.comisionistaId===destinoId))) return
     setSeleccionados((prev) => {
       const next = new Set(prev)
       next.has(clienteId) ? next.delete(clienteId) : next.add(clienteId)
@@ -132,7 +135,19 @@ export default function TabCobranza() {
     setLimites({})
   }
 
-  const destinoId = destino === 'MAESTRO' ? usuarioAuth?.uid : destino
+  function elegirDestino(valor) {
+    if (moviendo) return
+    const nuevoId = valor === 'MAESTRO' ? usuarioAuth?.uid : valor
+    setDestino(valor)
+    setErrorMover(null)
+    if (nuevoId) {
+      setSeleccionados(prev=>new Set([...prev].filter(id=>!clientes.some(c=>c.id===id&&c.comisionistaId===nuevoId))))
+      if (filtroCartera===nuevoId) setFiltroCartera('')
+      setExpandidos(new Set(clientes.filter(c=>c.comisionistaId!==nuevoId).map(c=>c.comisionistaId)))
+      setLimites({})
+    }
+  }
+
   const destinoNombre = destino === 'MAESTRO' ? 'Mi cartera (Maestro)' : comisionistas.find(c=>c.id===destinoId)?.nombre
   const clientesATrasladar = clientes.filter(c=>seleccionados.has(c.id)&&c.comisionistaId!==destinoId)
   const yaEnDestino = !!destinoId && seleccionados.size > clientesATrasladar.length
@@ -187,7 +202,7 @@ export default function TabCobranza() {
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-5 w-5 shrink-0 text-ink-soft"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
           <input type="search" aria-label="Buscar cliente" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimites({})}} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-2 text-sm text-ink outline-none"/>
         </div>
-        <label className="flex items-center gap-3 text-xs font-medium text-ink-soft"><span className="shrink-0">Cartera</span><select value={filtroCartera} onChange={e=>{setFiltroCartera(e.target.value);setLimites({})}} className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-2.5 py-2 text-sm text-ink"><option value="">Todas las carteras</option><option value={usuarioAuth?.uid||''}>Mi cartera (Maestro)</option>{comisionistas.map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+        <label className="flex items-center gap-3 text-xs font-medium text-ink-soft"><span className="shrink-0">Cartera</span><select value={filtroCartera} onChange={e=>{setFiltroCartera(e.target.value);setLimites({})}} className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-2.5 py-2 text-sm text-ink"><option value="">{excluirDestino?'Todas las otras carteras':'Todas las carteras'}</option>{(!excluirDestino||destinoId!==usuarioAuth?.uid)&&<option value={usuarioAuth?.uid||''}>Mi cartera (Maestro)</option>}{comisionistas.filter(c=>!excluirDestino||c.id!==destinoId).map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5"><p role="status" className="min-w-0 flex-1 text-xs font-medium text-ink-soft">{clientesFiltrados.length} {clientesFiltrados.length===1?'cliente':'clientes'}</p><button type="button" onClick={activarTraslado} disabled={moviendo} aria-pressed={modoMover} aria-controls="panel-traslado-clientes" className={'min-h-9 rounded-lg border px-2.5 py-2 text-xs font-bold '+(modoMover?'border-brand bg-brand text-white':'border-brand/20 bg-brand-soft text-brand')}>{modoMover?'Salir del traslado':'Trasladar clientes'}</button>
         <BotonExportarExcel
           nombreArchivo="clientes_cobranza"
@@ -215,9 +230,9 @@ export default function TabCobranza() {
             <h3 className="text-sm font-extrabold text-brand">Trasladar clientes</h3>
             <span role="status" className="rounded-lg bg-surface px-2 py-1 text-xs font-bold text-brand">{seleccionados.size} seleccionados</span>
           </div>
-          <p className="text-xs text-ink-soft">Marca los clientes de las carteras y elige el destino.</p>
+          <p className="text-xs text-ink-soft">{destinoId?'Marca los clientes de las otras carteras.':'Elige el destino y marca los clientes.'}</p>
           <label className="block text-xs font-bold text-ink-soft">Trasladar a
-            <select value={destino} onChange={e=>setDestino(e.target.value)} disabled={moviendo} className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+            <select value={destino} onChange={e=>elegirDestino(e.target.value)} disabled={moviendo} className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
               <option value="">Elegir cartera de destino</option>
               <option value="MAESTRO">Mi cartera (Maestro)</option>
               {comisionistas.filter(c=>c.activo!==false).map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}
@@ -236,9 +251,7 @@ export default function TabCobranza() {
 
       {grupos.length === 0 && (
         <div className="rounded-2xl border border-dashed border-line p-8 text-center text-ink-soft">
-          {busqueda
-            ? 'Ningun cliente coincide con la busqueda.'
-            : 'Todavia no hay comisionistas registrados.'}
+          {modoMover?'No hay clientes disponibles para trasladar con estos filtros.':busqueda?'Ningún cliente coincide con la búsqueda.':'Todavía no hay comisionistas registrados.'}
         </div>
       )}
 
