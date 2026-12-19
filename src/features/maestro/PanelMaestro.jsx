@@ -25,7 +25,7 @@ import CentroVencimientos from './CentroVencimientos'
 
 const TABS = [
   { id: 'inicio', label: 'Inicio' },
-  { id: 'vencimientos', label: 'Centro de cobranzas' },
+  { id: 'vencimientos', label: 'Recordatorios de pago' },
   { id: 'comisionistas', label: 'Comisionistas', icon: '🧑‍💼', Componente: TabComisionistas },
   { id: 'solicitudes', label: 'Solicitudes', icon: '📝', Componente: TabSolicitudesCredito },
   { id: 'clientes', label: 'Clientes', icon: '👥', Componente: TabCobranza },
@@ -38,7 +38,8 @@ const TABS = [
 const MENU_MAESTRO=[
   {...TABS.find(t=>t.id==='inicio'),icono:'home'},
   ...['clientes','mi-cartera','comisionistas','solicitudes'].map((id,i)=>({...TABS.find(t=>t.id===id),grupo:'Gestión de cartera',icono:['users','wallet','briefcase','clipboard'][i]})),
-  {...TABS.find(t=>t.id==='vencimientos'),grupo:'Cobranzas',icono:'calendar'},
+  {id:'cobranza-rapida',label:'Cobranza rápida',grupo:'Cobranzas',icono:'wallet'},
+  {...TABS.find(t=>t.id==='vencimientos'),grupo:'Cobranzas',icono:'message'},
   {id:'conciliacion',label:'Conciliación de caja',grupo:'Cobranzas',icono:'shield'},
   {...TABS.find(t=>t.id==='reportes'),grupo:'Finanzas',icono:'chart'},
   {id:'comisiones',label:'Comisiones',grupo:'Finanzas',icono:'wallet'},
@@ -126,6 +127,7 @@ export default function PanelMaestro() {
   const vistaUrl=params.get('vista')
   const tabActiva=TABS.some(t=>t.id===vistaUrl)?vistaUrl:tabGuardada
   function setTabActiva(id) {
+    if(id==='cobranza-rapida'){navigate('/cobranza-rapida');return}
     if(id==='conciliacion'){navigate('/conciliacion');return}
     if(id==='comisiones'||id==='movimientos'){setTab('reportes');setParams({vista:'reportes',modulo:id==='comisiones'?'comision':'movimientos'},{replace:true});return}
     setTab(id)

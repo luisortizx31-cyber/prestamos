@@ -222,11 +222,11 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
       </div>
       <div><p className="text-xs font-semibold text-ink-soft">Saldo total vencido</p><p className="money text-xl font-extrabold text-danger">{soles(saldoVencido)}</p><p className="mt-1 text-xs text-ink-soft">{cantidadProximos} clientes con vencimiento en los próximos 3 días</p></div>
     </>}
-    <button type="button" onClick={onAbrir} className="w-full rounded-xl bg-brand py-3 text-sm font-bold text-white">Gestionar vencimientos ›</button>
+    <button type="button" onClick={onAbrir} className="w-full rounded-xl bg-brand py-3 text-sm font-bold text-white">Ver recordatorios ›</button>
   </section>
   return <section className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-3">
     <header className="flex items-center justify-between gap-2 rounded-xl bg-brand px-3 py-2.5 text-white sm:px-4">
-      <div className="min-w-0"><h2 className="text-base font-extrabold uppercase leading-tight sm:text-lg">{soloRecordatorios?"Recordatorios de pago":"Centro de vencimientos"}</h2><p className="mt-0.5 text-[11px] text-white/80">{soloCartera?'Mi cartera':'Cartera general'} · {fecha(hoy)}</p></div>
+      <div className="min-w-0"><h2 className="text-base font-extrabold uppercase leading-tight sm:text-lg">Recordatorios de pago</h2><p className="mt-0.5 text-[11px] text-white/80">{soloCartera?'Mi cartera':'Cartera general'} · {fecha(hoy)}</p></div>
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0 text-white/90"><path d="M3 5h18v16H3z M7 2v6 M17 2v6 M3 11h18"/></svg>
     </header>
     {!soloCartera&&<label className="block text-xs font-semibold text-ink-soft">Comisionista<select value={filtro} onChange={e=>{setFiltro(e.target.value);setLimite(5);setMensaje(null)}} className="mt-1 w-full rounded-xl border border-line bg-paper p-2.5 text-sm text-ink"><option value="">Todos los comisionistas</option><option value={maestroId}>Mi cartera (Maestro)</option>{(fuentes.usuarios||[]).map(u=><option key={u.id} value={u.id}>{u.nombre||'Sin nombre'}</option>)}</select></label>}

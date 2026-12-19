@@ -2,7 +2,7 @@ import { AtajosCobranza } from '../shared/AtajosCobranza'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { PreferenciasPantalla, MenuPantalla } from '../shared/PreferenciasPantalla'
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { listarClientesPorComisionista } from '../../services/clientesService'
 import { listarPrestamosPorComisionista } from '../../services/prestamosService'
@@ -31,6 +31,7 @@ const soles=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).
 export default function DashboardComisionista() {
   const { usuarioAuth, perfil } = useAuth()
   const [params,setParams]=useSearchParams()
+  const navigate=useNavigate()
   const pantalla=['clientes','solicitudes','vencimientos','nuevo-prestamo','ajustes'].includes(params.get('vista'))?params.get('vista'):'inicio'
   const busqueda=params.get('q')||''
   function setPantalla(v){setParams(prev=>{const next=new URLSearchParams(prev);if(v==='inicio')next.delete('vista');else next.set('vista',v);return next},{replace:true})}
@@ -109,8 +110,8 @@ export default function DashboardComisionista() {
   const activos=aprobados.filter(p=>!p.renovado&&!(Number(p.totalCuotas)>0&&Number(p.cuotasPagadas||0)>=Number(p.totalCuotas)))
   return (
     <div className="panel-adaptable min-h-screen bg-paper pb-10">
-      <MenuPantalla activo={pantalla} onSelect={id=>abrirPantalla(id,true)} items={[{id:"inicio",label:"Inicio",icon:"⌂"},{id:"clientes",label:"Mis clientes",icon:"👥"},{id:"nuevo-prestamo",label:"Nuevo préstamo",icon:"💵"},{id:"solicitudes",label:"Solicitudes",icon:"📝"},{id:"vencimientos",label:"Cobranzas",icon:"📅"},{id:"ajustes",label:"Configuración",icono:"settings"}]}/>
-      <CabeceraCompacta titulo={pantalla==='inicio'?'Inicio':({clientes:'Mis clientes','nuevo-prestamo':'Nuevo préstamo',solicitudes:'Solicitudes',vencimientos:'Cobranzas',ajustes:'Configuración'}[pantalla]||'Mi cartera')} onVolver={pantalla==='inicio'?undefined:()=>abrirPantalla('inicio',true)} etiquetaVolver="Volver al inicio" cambiarPin/>
+      <MenuPantalla activo={pantalla} onSelect={id=>id==='cobranza-rapida'?navigate('/cobranza-rapida'):abrirPantalla(id,true)} items={[{id:"inicio",label:"Inicio",icon:"⌂"},{id:"clientes",label:"Mis clientes",icon:"👥"},{id:"nuevo-prestamo",label:"Nuevo préstamo",icon:"💵"},{id:"solicitudes",label:"Solicitudes",icon:"📝"},{id:"cobranza-rapida",label:"Cobranza rápida",icono:"wallet"},{id:"vencimientos",label:"Recordatorios de pago",icono:"message"},{id:"ajustes",label:"Configuración",icono:"settings"}]}/>
+      <CabeceraCompacta titulo={pantalla==='inicio'?'Inicio':({clientes:'Mis clientes','nuevo-prestamo':'Nuevo préstamo',solicitudes:'Solicitudes',vencimientos:'Recordatorios de pago',ajustes:'Configuración'}[pantalla]||'Mi cartera')} onVolver={pantalla==='inicio'?undefined:()=>abrirPantalla('inicio',true)} etiquetaVolver="Volver al inicio" cambiarPin/>
 
 
       <main className="contenido-adaptable mx-auto max-w-2xl px-4 py-6">
