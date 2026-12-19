@@ -76,11 +76,12 @@ export default function ChecklistDelDia({rapida=false}) {
   const busqueda = vista.busqueda || ''
   const filtroMora = vista.filtroMora || 'todos'
   const expandidos = vista.expandidos || {}
+  const mostrarTodos = !!vista.mostrarTodos
   function actualizarVista(cambios) {
     navigate(location.pathname,{replace:true,state:{...location.state,cobrosDia:{...vista,...cambios,uid:usuarioAuth?.uid}}})
   }
-  function setBusqueda(valor){actualizarVista({busqueda:valor,expandidos:{}})}
-  function setFiltroMora(valor){actualizarVista({filtroMora:valor})}
+  function setBusqueda(valor){actualizarVista({busqueda:valor,expandidos:{},mostrarTodos:false})}
+  function setFiltroMora(valor){actualizarVista({filtroMora:valor,mostrarTodos:false})}
   function estaAbierto(id){return expandidos[id] ?? !!busqueda.trim()}
   function alternarCliente(id){actualizarVista({expandidos:{...expandidos,[id]:!estaAbierto(id)}})}
 
@@ -155,6 +156,7 @@ export default function ChecklistDelDia({rapida=false}) {
   const itemsFiltrados = items.filter(c => (filtroMora === 'todos' || baldeMora(diasVencido(c)) === filtroMora) && coincideBusqueda(c, busqueda))
 
   const grupos = agruparCobros(itemsFiltrados)
+  const gruposVisibles = !rapida||mostrarTodos ? grupos : grupos.slice(0,3)
 
   return (
     <div className="min-h-screen bg-paper pb-28">
@@ -225,8 +227,8 @@ export default function ChecklistDelDia({rapida=false}) {
           </div>
         )}
 
-        {!cargando && !errorCarga && <ul className="space-y-3">
-          {grupos.map(grupo=>{
+        {!cargando && !errorCarga && <ul id="lista-cobros-dia" className="space-y-3">
+          {gruposVisibles.map(grupo=>{
             const abierto=estaAbierto(grupo.id)
             const vencidas=grupo.prestamos.reduce((n,p)=>n+p.cuotas.filter(c=>diasVencido(c)>0).length,0)
             return <li key={grupo.id} className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
@@ -273,6 +275,7 @@ export default function ChecklistDelDia({rapida=false}) {
             </li>
           })}
         </ul>}
+        {rapida&&!cargando&&!errorCarga&&grupos.length>3&&<button type="button" aria-expanded={mostrarTodos} aria-controls="lista-cobros-dia" onClick={()=>{actualizarVista({mostrarTodos:!mostrarTodos});if(mostrarTodos)document.getElementById('lista-cobros-dia')?.scrollIntoView({block:'start'})}} className="mt-3 w-full rounded-xl border border-brand/20 bg-surface p-3 text-sm font-bold text-brand">{mostrarTodos?'Mostrar menos ↑':'Mostrar todos ('+grupos.length+') ↓'}</button>}
       </div>
 
       {confirmacion&&<ConfirmarClaveMaestro mensaje="Ingresa tu PIN para confirmar este cobro directo." onCancelar={()=>setConfirmacion(null)} onConfirmar={()=>{setCuotaActiva(confirmacion);setConfirmacion(null)}}/>}
