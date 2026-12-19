@@ -195,7 +195,7 @@ export default function TabCobranza() {
   return (
     <div>
       <div className="mb-3 grid grid-cols-3 divide-x divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-sm" aria-label="Resumen de todos los clientes">
-        {[['Clientes',clientes.length],['Comisionistas',comisionistas.length],['Mi cartera',clientes.filter(c=>c.comisionistaId===usuarioAuth?.uid).length]].map(([label,n])=><div key={label} className="min-w-0 px-1 py-2 text-center sm:px-3 sm:py-3"><p className="money text-xl font-extrabold leading-tight text-brand">{n}</p><p className="mt-0.5 text-xs leading-tight text-ink-soft">{label}</p></div>)}
+        {[['Clientes',clientes.length,'bg-brand text-white'],['Comisionistas',comisionistas.length,'bg-[#e7eff7] text-[#244c70]'],['Mi cartera',clientes.filter(c=>c.comisionistaId===usuarioAuth?.uid).length,'bg-gold-soft text-[#74541c]']].map(([label,n,color])=><div key={label} className={'min-w-0 px-1 py-2 text-center sm:px-3 sm:py-3 '+color}><p className="money text-xl font-extrabold leading-tight">{n}</p><p className="mt-0.5 text-xs font-medium leading-tight">{label}</p></div>)}
       </div>
       <div className="mb-3 space-y-2.5 rounded-xl border border-line bg-surface p-3 shadow-sm">
         <div className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-paper px-3 focus-within:border-brand">
