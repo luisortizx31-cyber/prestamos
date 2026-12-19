@@ -1,3 +1,4 @@
+import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
@@ -54,15 +55,7 @@ export default function CambiarPin() {
   return (
     <div className="min-h-screen bg-paper px-4 py-6">
       <div className="mx-auto max-w-sm">
-        <header className="mb-4 flex items-center gap-3">
-          <button
-            onClick={() => navigate(-1)}
-            className="text-ink-soft text-xl leading-none"
-          >
-            ←
-          </button>
-          <h1 className="text-lg font-semibold text-ink">Cambiar PIN</h1>
-        </header>
+        <CabeceraCompacta titulo="Cambiar PIN" className="mb-4 rounded-xl border" onVolver={()=>{if(window.history.state?.idx>0)navigate(-1);else navigate('/')}}/>
 
         {ok ? (
           <div className="rounded-2xl border border-success/30 bg-success-soft p-5 text-center space-y-3">

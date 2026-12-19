@@ -1,3 +1,4 @@
+import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { AvatarBusqueda } from '../shared/AvatarBusqueda'
 import { VisorFoto } from '../shared/VisorFoto'
 import { calcularResumenCuotas, diaFinanciero } from '../comisionista/DetalleCliente'
@@ -130,8 +131,8 @@ export default function DetalleComisionista() {
 
   return (
     <div className="min-h-screen bg-paper pb-10">
+      <CabeceraCompacta titulo="Comisionista" onVolver={()=>navigate('/?vista=comisionistas',{replace:true})} etiquetaVolver="Volver a comisionistas"/>
       <main className="contenido-adaptable mx-auto max-w-2xl p-4 space-y-4">
-        <button type="button" onClick={() => navigate('/?vista=comisionistas',{replace:true})} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">← Volver</button>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Comisionista</p>

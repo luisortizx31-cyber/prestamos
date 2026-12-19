@@ -1,3 +1,4 @@
+import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { collectionGroup, query, where, getDocs, doc, getDoc } from 'firebase/firestore'
@@ -111,17 +112,7 @@ export default function ChecklistDelDia() {
 
   return (
     <div className="min-h-screen bg-paper pb-10">
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-4">
-        <button onClick={() => navigate(-1)} className="text-xl leading-none text-ink-soft">
-          ←
-        </button>
-        <div>
-          <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">
-            {hoy.toLocaleDateString('es-PE', { day: '2-digit', month: 'long', year: 'numeric' })}
-          </p>
-          <h1 className="text-lg font-semibold text-ink">Checklist del dia</h1>
-        </div>
-      </header>
+      <CabeceraCompacta titulo="Cobros del día" subtitulo={hoy.toLocaleDateString('es-PE',{day:'2-digit',month:'long',year:'numeric'})} onVolver={()=>{if(window.history.state?.idx>0)navigate(-1);else navigate('/')}}/>
 
       <div className="mx-auto max-w-lg px-4 py-5">
         {!cargando && items.length > 0 && (

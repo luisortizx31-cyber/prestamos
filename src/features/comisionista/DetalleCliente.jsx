@@ -1,4 +1,4 @@
-import { PreferenciasPantalla } from '../shared/PreferenciasPantalla'
+import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { numeroVisible, numeracionPrestamos } from '../../services/numeracionPrestamos'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
@@ -207,9 +207,7 @@ export default function DetalleCliente() {
 
   return (
     <div className="min-h-screen bg-paper pb-28">
-      <div className="contenido-adaptable mx-auto max-w-2xl p-4 space-y-4">
-        <div className="flex justify-end"><PreferenciasPantalla compacto/></div>
-        <button type="button" onClick={() => {
+      <CabeceraCompacta titulo={prestamoSeleccionadoId?'Préstamo':pantallaPrestamos?'Préstamos':pantallaHistorial?'Historial de pagos':'Cliente'} etiquetaVolver={prestamoSeleccionadoId?'Volver a préstamos':(pantallaPrestamos||pantallaHistorial)?'Volver a la ficha':'Volver a clientes'} onVolver={() => {
           if(prestamoSeleccionadoId){volverListaPrestamos();return}
           if(pantallaPrestamos||pantallaHistorial){volverFicha();return}
           if(esMaestro){navigate('/?vista=clientes',{replace:true});window.scrollTo(0,0);return}
@@ -217,7 +215,8 @@ export default function DetalleCliente() {
           const params=new URLSearchParams({vista})
           if(typeof location.state?.volverBusqueda==='string' && location.state.volverBusqueda)params.set('q',location.state.volverBusqueda)
           navigate({pathname:'/',search:'?'+params.toString()},{replace:true})
-        }} className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft">{prestamoSeleccionadoId?'← Volver a préstamos':(pantallaPrestamos||pantallaHistorial)?'← Volver a la ficha':'← Volver a clientes'}</button>
+        }}/>
+      <div className="contenido-adaptable mx-auto max-w-2xl p-4 space-y-4">
         {!pantallaPrestamos && !pantallaHistorial && <>
         <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
           <div className="relative bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] px-4 pb-14 pt-6 text-center">

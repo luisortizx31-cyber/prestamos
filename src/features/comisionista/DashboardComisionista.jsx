@@ -1,10 +1,10 @@
+import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { PreferenciasPantalla, MenuPantalla } from '../shared/PreferenciasPantalla'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { listarClientesPorComisionista } from '../../services/clientesService'
 import { listarPrestamosPorComisionista } from '../../services/prestamosService'
-import { logout } from '../../services/authService'
 import { EtiquetaEstadoCliente } from '../shared/EtiquetaEstadoCliente'
 import { construirLinkWhatsapp } from '../../utils/whatsapp'
 import { WhatsappIcon } from '../shared/WhatsappIcon'
@@ -109,33 +109,10 @@ export default function DashboardComisionista() {
   return (
     <div className="panel-adaptable min-h-screen bg-paper pb-10">
       <MenuPantalla activo={pantalla} onSelect={id=>abrirPantalla(id,true)} items={[{id:"inicio",label:"Inicio",icon:"⌂"},{id:"clientes",label:"Mis clientes",icon:"👥"},{id:"nuevo-prestamo",label:"Nuevo préstamo",icon:"💵"},{id:"solicitudes",label:"Solicitudes",icon:"📝"},{id:"vencimientos",label:"Cobranzas",icon:"📅"},{id:"ajustes",label:"Configuración",icono:"settings"}]}/>
-      {pantalla==='clientes'?<header className="flex items-center border-b border-line bg-surface px-4 py-3"><button type="button" aria-label="Volver al inicio" onClick={()=>{abrirPantalla('inicio',true)}} className="rounded-lg border border-line px-3 py-2 text-lg text-ink-soft">←</button></header>:<>      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-4">
-        <div>
-          <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">
-            Comisionista
-          </p>
-          <h1 className="text-lg font-semibold text-ink">{perfil?.nombre}</h1>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <PreferenciasPantalla compacto/>
-          <Link
-            to="/cambiar-pin"
-            className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft"
-          >
-            Cambiar PIN
-          </Link>
-          <button
-            onClick={() => logout()}
-            className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft"
-          >
-            Salir
-          </button>
-        </div>
-      </header></>}
+      <CabeceraCompacta titulo={pantalla==='inicio'?'Inicio':({clientes:'Mis clientes','nuevo-prestamo':'Nuevo préstamo',solicitudes:'Solicitudes',vencimientos:'Cobranzas',ajustes:'Configuración'}[pantalla]||'Mi cartera')} onVolver={pantalla==='inicio'?undefined:()=>abrirPantalla('inicio',true)} etiquetaVolver="Volver al inicio" cambiarPin/>
 
 
       <main className="contenido-adaptable mx-auto max-w-2xl px-4 py-6">
-        {pantalla !== 'inicio' && pantalla !== 'clientes' && <button type="button" onClick={()=>setPantalla('inicio')} className="mb-4 rounded-lg border border-line px-3 py-2 text-sm text-ink-soft">🏠 Volver al inicio</button>}
         {pantalla==='ajustes'&&<PreferenciasPantalla/>}
         {pantalla==='inicio' && <>
           <div className="relative mb-4 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-dark via-brand to-[#0c261d] p-6 text-white shadow-lg">

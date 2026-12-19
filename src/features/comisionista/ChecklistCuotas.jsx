@@ -1,3 +1,4 @@
+import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { doc, getDoc, onSnapshot, collection, query, where } from 'firebase/firestore'
@@ -131,25 +132,9 @@ export default function ChecklistCuotas() {
 
   return (
     <div className="min-h-screen bg-paper pb-10">
-      <header className="border-b border-line bg-surface px-4 py-4">
-        <div className="flex items-center gap-3 mb-3">
-          <button onClick={volver} className="text-xl leading-none text-ink-soft">
-            ←
-          </button>
-          <div>
-            <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">
-              {clienteNombre || 'Cronograma de cobro'}
-            </p>
-            <h1 className="text-lg font-semibold text-ink">
-              {prestamo ? `S/ ${(prestamo.montoPrestado || 0).toFixed(2)}` : '...'}
-              {prestamo && (
-                <span className="ml-2 text-sm font-normal text-ink-soft">
-                  · {TIPO_CUOTA_LABELS[prestamo.tipoCuota]}
-                </span>
-              )}
-            </h1>
-          </div>
-        </div>
+      <CabeceraCompacta titulo="Cronograma de cobro" subtitulo={clienteNombre||undefined} onVolver={volver}/>
+      <section className="border-b border-line bg-surface px-4 py-3">
+        <p className="mb-2 text-base font-extrabold text-ink">{prestamo?`S/ ${(prestamo.montoPrestado||0).toFixed(2)}`:'…'}{prestamo&&<span className="ml-2 text-xs font-normal text-ink-soft">· {TIPO_CUOTA_LABELS[prestamo.tipoCuota]}</span>}</p>
         <div className="space-y-1.5">
           <div className="flex justify-between text-xs text-ink-soft">
             <span>{pagadas} de {cuotas.length} cuotas confirmadas</span>
@@ -174,7 +159,7 @@ export default function ChecklistCuotas() {
         {prestamo && !esMaestro && (
           <BotonOfrecerRenovacion prestamo={prestamo} onRenovar={() => setModalRenovar(true)} />
         )}
-      </header>
+      </section>
 
       {prestamo?.estadoSolicitud === ESTADO_SOLICITUD.PENDIENTE && (
         <div className="mx-4 mt-4 rounded-2xl border-2 border-gold bg-gold-soft p-4">

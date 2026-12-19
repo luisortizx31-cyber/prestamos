@@ -1,8 +1,8 @@
+import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { listarComisionistas } from '../../services/comisionistasService'
 import { listarPrestamosPorComisionista } from '../../services/prestamosService'
-import { logout } from '../../services/authService'
 
 export default function DashboardMaestro() {
   const [filas, setFilas] = useState([])
@@ -56,20 +56,7 @@ export default function DashboardMaestro() {
 
   return (
     <div className="min-h-screen bg-paper pb-10">
-      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-4">
-        <div>
-          <p className="font-mono text-xs tracking-widest text-ink-soft uppercase">
-            Usuario Maestro
-          </p>
-          <h1 className="text-lg font-semibold text-ink">Resumen por comisionista</h1>
-        </div>
-        <button
-          onClick={() => logout()}
-          className="rounded-lg border border-line px-3 py-1.5 text-sm text-ink-soft"
-        >
-          Salir
-        </button>
-      </header>
+      <CabeceraCompacta titulo="Resumen por comisionista"/>
 
       <main className="mx-auto max-w-2xl px-4 py-6">
         <Link
