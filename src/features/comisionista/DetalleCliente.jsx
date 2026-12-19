@@ -1,8 +1,10 @@
+import { diaFinanciero, calcularResumenCuotas, calcularHistorialPagos } from '../../utils/historialPagos'
+export { diaFinanciero, calcularResumenCuotas } from '../../utils/historialPagos'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { numeroVisible, numeracionPrestamos } from '../../services/numeracionPrestamos'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
-import { doc, getDoc, collection, query, where, onSnapshot, updateDoc } from 'firebase/firestore'
+import { doc, getDoc, getDocFromServer, getDocsFromServer, collection, query, where, onSnapshot, updateDoc } from 'firebase/firestore'
 import { db, storage } from '../../config/firebase'
 import { ref, list, getDownloadURL, uploadBytes } from 'firebase/storage'
 import { actualizarFotosDni } from '../../services/clientesService'
@@ -43,6 +45,8 @@ export default function DetalleCliente() {
   const navigate = useNavigate()
   const location = useLocation()
   const { esMaestro } = useRole()
+  const solicitudOrigen = esMaestro ? new URLSearchParams(location.search).get('solicitud') : null
+  function volverSolicitud(){navigate({pathname:'/',search:'?'+new URLSearchParams({vista:'solicitudes',solicitud:solicitudOrigen}).toString()},{replace:true});window.scrollTo(0,0)}
   const pantallaHistorial = new URLSearchParams(location.search).get('seccion') === 'historial-pagos'
   function abrirHistorialPagos(){const params=new URLSearchParams(location.search);params.set('seccion','historial-pagos');params.delete('prestamo');navigate({pathname:location.pathname,search:'?'+params.toString()},{state:location.state});window.scrollTo(0,0)}
   const pantallaPrestamos = new URLSearchParams(location.search).get('seccion') === 'prestamos'
@@ -77,13 +81,14 @@ export default function DetalleCliente() {
   async function cargar() {
     try {
       const [snapCliente, listaPrestamos] = await Promise.all([
-        getDoc(doc(db, 'clientes', clienteId)),
-        listarPrestamosPorCliente(clienteId),
+        solicitudOrigen?getDocFromServer(doc(db,'clientes',clienteId)):getDoc(doc(db, 'clientes', clienteId)),
+        solicitudOrigen?getDocsFromServer(query(collection(db,'prestamos'),where('clienteId','==',clienteId))).then(snap=>snap.docs.map(d=>({id:d.id,...d.data()}))):listarPrestamosPorCliente(clienteId),
       ])
       if (snapCliente.exists()) {
         setCliente({ id: snapCliente.id, ...snapCliente.data() })
       }
       setPrestamos(listaPrestamos)
+      if(solicitudOrigen)return // La evaluación de la solicitud es una consulta de solo lectura.
       // Recuperar números pendientes de préstamos creados tras inicializar el contador.
       for(const p of listaPrestamos.filter(p=>!p.numeroCliente&&solicitudEstaAprobada(p)&&(esMaestro||p.comisionistaId===usuarioAuth?.uid))){try{const r=await numeracionPrestamos('asignar',{prestamoId:p.id});setPrestamos(prev=>prev.map(x=>r.asignados?.[x.id]?{...x,numeroCliente:r.asignados[x.id]}:x.id===p.id&&r.numero?{...x,numeroCliente:r.numero}:x))}catch{break}}
 
@@ -104,7 +109,7 @@ export default function DetalleCliente() {
   useEffect(() => {
     cargar()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clienteId, esMaestro, usuarioAuth])
+  }, [clienteId, esMaestro, usuarioAuth, solicitudOrigen])
 
   const [cronogramas,setCronogramas]=useState({})
   const [diaActual,setDiaActual]=useState(()=>diaFinanciero(new Date()))
@@ -119,12 +124,12 @@ export default function DetalleCliente() {
     let activo=true
     const cancelar=idsPrestamos.split(',').map(id=>{
       const base=collection(db,'prestamos',id,'cuotas')
-      return onSnapshot(esMaestro?query(base):query(base,where('comisionistaId','==',usuarioAuth.uid)),snap=>{
-        if(activo)setCronogramas(prev=>({...prev,[id]:{cuotas:snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.numero-b.numero)}}))
+      return onSnapshot(esMaestro?query(base):query(base,where('comisionistaId','==',usuarioAuth.uid)),{includeMetadataChanges:!!solicitudOrigen},snap=>{
+        if(activo&&(!solicitudOrigen||!snap.metadata.fromCache))setCronogramas(prev=>({...prev,[id]:{cuotas:snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.numero-b.numero)}}))
       },()=>{if(activo)setCronogramas(prev=>({...prev,[id]:{error:true}}))})
     })
     return ()=>{activo=false;cancelar.forEach(fn=>fn())}
-  },[idsPrestamos,esMaestro,usuarioAuth?.uid,clienteId])
+  },[idsPrestamos,esMaestro,usuarioAuth?.uid,clienteId,solicitudOrigen])
   useEffect(()=>setPrestamoExpandido(null),[clienteId])
 
   if (cargando) return <Cargando />
@@ -132,7 +137,7 @@ export default function DetalleCliente() {
   if (!cliente) {
     return (
       <div className="flex min-h-screen items-center justify-center text-ink-soft">
-        Cliente no encontrado.
+        <div className="space-y-3 text-center"><p>Cliente no encontrado o no disponible.</p>{solicitudOrigen&&<button type="button" onClick={volverSolicitud} className="rounded-xl bg-brand px-4 py-3 text-white">Volver a solicitudes</button>}</div>
       </div>
     )
   }
@@ -207,8 +212,9 @@ export default function DetalleCliente() {
 
   return (
     <div className="min-h-screen bg-paper pb-28">
-      <CabeceraCompacta titulo={prestamoSeleccionadoId?'Préstamo':pantallaPrestamos?'Préstamos':pantallaHistorial?'Historial de pagos':'Cliente'} etiquetaVolver={prestamoSeleccionadoId?'Volver a préstamos':(pantallaPrestamos||pantallaHistorial)?'Volver a la ficha':'Volver a clientes'} onVolver={() => {
+      <CabeceraCompacta titulo={prestamoSeleccionadoId?'Préstamo':pantallaPrestamos?'Préstamos':pantallaHistorial?(solicitudOrigen?'Evaluar cliente':'Historial de pagos'):'Cliente'} etiquetaVolver={prestamoSeleccionadoId?'Volver a préstamos':solicitudOrigen?'Volver a solicitudes':(pantallaPrestamos||pantallaHistorial)?'Volver a la ficha':'Volver a clientes'} onVolver={() => {
           if(prestamoSeleccionadoId){volverListaPrestamos();return}
+          if(solicitudOrigen){volverSolicitud();return}
           if(pantallaPrestamos||pantallaHistorial){volverFicha();return}
           if(esMaestro){navigate('/?vista=clientes',{replace:true});window.scrollTo(0,0);return}
           const vista='clientes'
@@ -262,7 +268,7 @@ export default function DetalleCliente() {
         <DocumentosCliente key={clienteId} cliente={cliente} editable={esPropietario || esMaestro} onGuardado={urls => setCliente(prev => ({...prev,...urls}))} />
 
         </>}
-        {pantallaHistorial&&<HistorialPagos cliente={cliente} prestamos={prestamos} cronogramas={cronogramas} hoy={diaActual}/>}
+        {pantallaHistorial&&<><HistorialPagos cliente={cliente} prestamos={prestamos} cronogramas={cronogramas} hoy={diaActual}/>{solicitudOrigen&&<div className="grid grid-cols-2 gap-2"><button type="button" onClick={abrirPrestamos} className="rounded-xl border border-brand/30 bg-brand-soft p-3 text-sm font-bold text-brand">Ver préstamos</button><button type="button" onClick={volverFicha} className="rounded-xl border border-brand/30 bg-surface p-3 text-sm font-bold text-brand">Ficha y documentos</button></div>}{solicitudOrigen&&<button type="button" onClick={volverSolicitud} className="w-full rounded-xl bg-brand p-3 font-bold text-white">Volver a la solicitud</button>}</>}
         {pantallaPrestamos && !prestamoSeleccionadoId && <>
           <header className="rounded-2xl border border-line bg-surface p-4 shadow-sm flex items-center gap-3">
             <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft font-bold text-brand">{(cliente.nombre||'?').trim().charAt(0).toUpperCase()}{cliente.fotoUrl&&<img src={cliente.fotoUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={e=>{e.currentTarget.style.display='none'}}/>}</div>
@@ -844,40 +850,8 @@ function AlertaVencimientos({ prestamos, esMaestro, uid }) {
   </div>
 }
 
-export function diaFinanciero(v){
-  if(!v)return null
-  if(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v
-  const d=v?.toDate?v.toDate():new Date(v)
-  return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'}).format(d):null
-}
 const moneda=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
 const fechaCorta=v=>diaFinanciero(v)?.split('-').reverse().join('/')||'—'
-export function calcularResumenCuotas(p,datos,hoy){
-  if(!datos?.cuotas||datos.error)return null
-  const cuotas=datos.cuotas
-  if(cuotas.length!==Number(p.totalCuotas))return null
-  let pagado=0,saldo=0,revision=0,vencido=0,nVencidas=0,venceHoy=false,atraso=0,pagadas=0
-  const futuras=[]
-  for(const c of cuotas){
-    const monto=Number(c.monto)
-    if(!Number.isFinite(monto)||monto<0)return null
-    const abonado=c.estado===ESTADO_CUOTA.PAGADO?monto:Number(c.montoPagado||0)
-    if(!Number.isFinite(abonado)||abonado<0)return null
-    const confirmado=Math.min(monto,abonado)
-    const restante=Math.max(0,monto-confirmado)
-    const porVerificar=c.estado===ESTADO_CUOTA.POR_VERIFICAR?Math.min(restante,Math.max(0,Number(c.montoAbono??restante))):0
-    if(!Number.isFinite(porVerificar))return null
-    pagado+=confirmado;revision+=porVerificar;saldo+=restante-porVerificar
-    if(c.estado===ESTADO_CUOTA.PAGADO)pagadas++
-    const fecha=diaFinanciero(c.fechaVencimiento)
-    if(!fecha&&restante-porVerificar>0)return null
-    if(restante-porVerificar>0){
-      if(fecha<hoy){vencido+=restante-porVerificar;nVencidas++;atraso=Math.max(atraso,Math.round((Date.parse(hoy)-Date.parse(fecha))/86400000))}
-      else {futuras.push(fecha);if(fecha===hoy)venceHoy=true}
-    }
-  }
-  return {pagado,saldo,revision,vencido,nVencidas,venceHoy,atraso,pagadas,proxima:futuras.sort()[0]}
-}
 function ResumenFinanciero({prestamos,cronogramas,hoy}){
   const datos=prestamos.map(p=>calcularResumenCuotas(p,cronogramas[p.id],hoy))
   const listo=datos.every(Boolean)
@@ -988,32 +962,12 @@ function FilaPrestamoCompacta({prestamo:p,datos,hoy}){
 }
 
 function HistorialPagos({cliente,prestamos,cronogramas,hoy}){
- const aprobados=prestamos.filter(solicitudEstaAprobada)
- const completos=aprobados.every(p=>Array.isArray(cronogramas[p.id]?.cuotas))
- const error=aprobados.some(p=>cronogramas[p.id]?.error)
- const dias=(a,b)=>Math.round((Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000)
- const filas=aprobados.flatMap(p=>(cronogramas[p.id]?.cuotas||[]).map(q=>({p,q})))
- const pagadas=filas.filter(({q})=>q.estado===ESTADO_CUOTA.PAGADO)
- const verificadas=pagadas.flatMap(({p,q})=>{
-   const pago=diaFinanciero(q.fechaPago)
-   // No atribuir puntualidad a cronogramas modificados sin fecha original.
-   const base=diaFinanciero(q.fechaVencimientoOriginal)||(!p.vecesRecalendarizado&&!q.recalendarizada&&!p.renovado?diaFinanciero(q.fechaVencimiento):null)
-   return pago&&base?[{dias:Math.max(0,dias(pago,base))}]:[]
- })
- const puntuales=verificadas.filter(x=>x.dias===0).length
- const porcentaje=verificadas.length?Math.round(puntuales/verificadas.length*100):null
- const cerrados=aprobados.filter(p=>!p.renovado&&Number(p.totalCuotas)>0&&(cronogramas[p.id]?.cuotas||[]).filter(q=>q.estado===ESTADO_CUOTA.PAGADO).length>=Number(p.totalCuotas))
- const activos=aprobados.filter(p=>!p.renovado&&!cerrados.includes(p))
- const vencidas=filas.filter(({p,q})=>!p.renovado&&q.estado===ESTADO_CUOTA.PENDIENTE&&diaFinanciero(q.fechaVencimiento)&&diaFinanciero(q.fechaVencimiento)<hoy&&Number(q.monto||0)>Number(q.montoPagado||0))
- const inicio=aprobados.map(p=>diaFinanciero(p.fechaInicio)).filter(Boolean).sort()[0]
- const monto=aprobados.reduce((s,p)=>s+Number(p.montoPrestado||0),0)
- const maxAtrasoPagadas=verificadas.length?Math.max(...verificadas.map(x=>x.dias)):null
- const maxAtrasoActual=vencidas.reduce((max,{q})=>Math.max(max,dias(hoy,diaFinanciero(q.fechaVencimiento))),0)
+ const {aprobados,completos,error,incompleto,filas,pagadas,verificadas,puntuales,porcentaje,cerrados,activos,vencidas,inicio,monto,maxAtrasoPagadas,maxAtrasoActual,saldo,revision,dias}=calcularHistorialPagos(prestamos,cronogramas,hoy)
  const dato=(n,v)=><div key={n} className="flex items-center justify-between gap-3 border-b border-line py-3 last:border-0"><span className="text-sm text-ink-soft">{n}</span><strong className="text-right text-sm text-ink">{v}</strong></div>
  return <section className="space-y-3"><header className="rounded-2xl bg-brand p-4 text-white"><p className="text-xs uppercase tracking-widest text-white/80">Préstamos Jhairo</p><h1 className="text-2xl font-extrabold uppercase">Historial de pagos</h1><p className="mt-2 break-words text-sm">{cliente.nombre}</p></header>
- {error?<p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">No se pudo verificar todo el historial.</p>:!completos?<p className="p-3 text-sm text-ink-soft">Consultando cronogramas…</p>:<>
+ {(error||incompleto)?<p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">No se pudo verificar todo el historial.</p>:!completos?<p className="p-3 text-sm text-ink-soft">Consultando cronogramas…</p>:<>
  <section className="space-y-3 rounded-2xl border border-line bg-surface p-4"><h2 className="font-extrabold text-brand">Puntualidad de cuotas pagadas</h2><p className="text-3xl font-extrabold text-brand">{porcentaje===null?'Sin datos suficientes':porcentaje+'%'}</p>{porcentaje!==null&&<div className="h-3 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand" style={{width:porcentaje+'%'}}/></div>}<p className="text-xs text-ink-soft">{puntuales} de {verificadas.length} cuotas verificables pagadas a tiempo.</p>{pagadas.length>verificadas.length&&<p className="text-xs text-ink-soft">{pagadas.length-verificadas.length} cuotas sin fechas históricas verificables, excluidas del porcentaje.</p>}</section>
- <section className="rounded-2xl border border-line bg-surface p-4"><h2 className="mb-3 font-extrabold text-brand">HISTORIAL DE PRÉSTAMOS</h2><div className="grid grid-cols-3 gap-2">{[['Total',aprobados.length,'text-brand'],['Cancelados',cerrados.length,'text-success'],['Activos',activos.length,'text-brand']].map(([n,v,color])=><div key={n} className="min-w-0 rounded-xl bg-paper px-1 py-3 text-center"><p className={'text-xl font-extrabold '+color}>{v}</p><p className="text-xs text-ink-soft">{n}</p></div>)}</div>{dato('Renovaciones registradas',aprobados.filter(p=>p.renovado).length)}{dato('Recalendarizaciones',aprobados.reduce((s,p)=>s+Number(p.vecesRecalendarizado||0),0))}{dato('Cuotas pagadas',pagadas.length)}{dato('Días de historial',inicio?Math.max(0,dias(hoy,inicio)):'—')}{dato('Cuotas vencidas actuales',vencidas.length)}{dato('Mayor atraso actual',<span className={maxAtrasoActual>0?'text-danger':'text-brand'}>{maxAtrasoActual} días</span>)}{dato('Mayor atraso en cuotas pagadas',maxAtrasoPagadas===null?'—':maxAtrasoPagadas+' días')}{dato('Cuotas con abonos pendientes',filas.filter(({p,q})=>!p.renovado&&q.estado===ESTADO_CUOTA.PENDIENTE&&Number(q.montoPagado)>0).length)}</section>
+ <section className="rounded-2xl border border-line bg-surface p-4"><h2 className="mb-3 font-extrabold text-brand">HISTORIAL DE PRÉSTAMOS</h2><div className="grid grid-cols-3 gap-2">{[['Total',aprobados.length,'text-brand'],['Cancelados',cerrados.length,'text-success'],['Activos',activos.length,'text-brand']].map(([n,v,color])=><div key={n} className="min-w-0 rounded-xl bg-paper px-1 py-3 text-center"><p className={'text-xl font-extrabold '+color}>{v}</p><p className="text-xs text-ink-soft">{n}</p></div>)}</div>{dato('Renovaciones registradas',aprobados.filter(p=>p.renovado).length)}{dato('Recalendarizaciones',aprobados.reduce((s,p)=>s+Number(p.vecesRecalendarizado||0),0))}{dato('Cuotas pagadas',pagadas.length)}{dato('Días de historial',inicio?Math.max(0,dias(hoy,inicio)):'—')}{dato('Saldo pendiente de cobro',saldo===null?'Sin verificar':moneda(saldo))}{revision>0&&dato('Cobros por verificar',moneda(revision))}{dato('Cuotas vencidas actuales',vencidas.length)}{dato('Mayor atraso actual',<span className={maxAtrasoActual>0?'text-danger':'text-brand'}>{maxAtrasoActual} días</span>)}{dato('Mayor atraso en cuotas pagadas',maxAtrasoPagadas===null?'—':maxAtrasoPagadas+' días')}{dato('Cuotas con abonos pendientes',filas.filter(({p,q})=>!p.renovado&&q.estado===ESTADO_CUOTA.PENDIENTE&&Number(q.montoPagado)>0).length)}</section>
  <section className="rounded-2xl border border-line bg-surface p-4"><h2 className="font-extrabold text-brand">Importes históricos</h2>{dato('Capital de operaciones aprobadas',moneda(monto))}{dato('Interés pactado histórico',moneda(aprobados.reduce((s,p)=>s+Number(p.montoInteres||0),0)))}<p className="text-xs text-ink-soft">Incluye renovaciones; no equivale a desembolsos nuevos ni intereses efectivamente cobrados.</p></section>
  </>}
  </section>

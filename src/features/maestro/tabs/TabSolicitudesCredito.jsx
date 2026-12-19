@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { collection, doc, getDoc, onSnapshot } from 'firebase/firestore'
 import { db } from '../../../config/firebase'
 import {
   aprobarSolicitudCredito,
   rechazarSolicitudCredito,
 } from '../../../services/solicitudesCreditoService'
-import { ESTADO_SOLICITUD, TIPO_CUOTA_LABELS } from '../../../models/prestamo'
+import { ESTADO_SOLICITUD, TIPO_CUOTA_LABELS, solicitudEstaAprobada } from '../../../models/prestamo'
+import { calcularHistorialPagos, diaFinanciero } from '../../../utils/historialPagos'
 import { BotonExportarExcel } from '../../shared/BotonExportarExcel'
 
 export default function TabSolicitudesCredito() {
@@ -16,6 +17,15 @@ export default function TabSolicitudesCredito() {
   const [procesando, setProcesando] = useState(false)
   const [rechazando, setRechazando] = useState(null)
   const [motivo, setMotivo] = useState('')
+  const [params] = useSearchParams()
+  const solicitudRegreso = params.get('solicitud')
+  const regresoAtendido = useRef(null)
+  useEffect(()=>{
+    if(!solicitudRegreso){regresoAtendido.current=null;return}
+    if(cargando||regresoAtendido.current===solicitudRegreso)return
+    const tarjeta=document.getElementById('solicitud-'+solicitudRegreso)
+    if(tarjeta){regresoAtendido.current=solicitudRegreso;tarjeta.scrollIntoView({block:'center'});tarjeta.focus({preventScroll:true})}
+  },[cargando,solicitudes,solicitudRegreso])
 
   async function cargarNombres(coleccion, ids) {
     const mapa = {}
@@ -34,9 +44,12 @@ export default function TabSolicitudesCredito() {
   useEffect(() => {
     setCargando(true)
     setErrorCarga(null)
+    let activo=true, version=0
     const unsub = onSnapshot(
       collection(db, 'prestamos'),
+      {includeMetadataChanges:true},
       async (snap) => {
+        const actual=++version
         try {
           const todos = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
           const pendientes = todos.filter((p) => p.estadoSolicitud === ESTADO_SOLICITUD.PENDIENTE)
@@ -49,9 +62,13 @@ export default function TabSolicitudesCredito() {
             cargarNombres('usuarios', comisionistaIds),
           ])
 
+          const historialPorCliente=new Map(clienteIds.map(id=>[id,[]]))
+          for(const p of todos)if(solicitudEstaAprobada(p)&&historialPorCliente.has(p.clienteId))historialPorCliente.get(p.clienteId).push(p)
           const conNombres = pendientes
             .map((p) => ({
               ...p,
+              historialVerificado:!snap.metadata.fromCache,
+              historial:historialPorCliente.get(p.clienteId)||[],
               clienteNombre: nombresCliente[p.clienteId] || 'Cliente',
               comisionistaNombre: nombresComisionista[p.comisionistaId] || 'Comisionista',
             }))
@@ -61,12 +78,12 @@ export default function TabSolicitudesCredito() {
               return fa - fb
             })
 
-          setSolicitudes(conNombres)
+          if(activo&&version===actual){setSolicitudes(conNombres);setErrorCarga(null)}
         } catch (err) {
           console.error('[TabSolicitudesCredito]', err)
-          setErrorCarga('Ocurrio un error al cargar las solicitudes.')
+          if(activo&&version===actual)setErrorCarga('Ocurrio un error al cargar las solicitudes.')
         } finally {
-          setCargando(false)
+          if(activo&&version===actual)setCargando(false)
         }
       },
       (err) => {
@@ -79,7 +96,7 @@ export default function TabSolicitudesCredito() {
         setCargando(false)
       }
     )
-    return () => unsub()
+    return () => {activo=false;unsub()}
   }, [])
 
   async function handleAprobar(solicitud) {
@@ -160,17 +177,17 @@ export default function TabSolicitudesCredito() {
       </div>
       <ul className="space-y-3">
       {solicitudes.map((s) => (
-        <li key={s.id} className="rounded-2xl border-2 border-gold bg-gold-soft p-4 shadow-sm">
-          <div className="flex items-start justify-between mb-2">
-            <div>
-              <p className="font-semibold text-ink flex items-center gap-1.5">
-                <span>⏳</span> {s.clienteNombre}
+        <li key={s.id} id={'solicitud-'+s.id} tabIndex={-1} className="rounded-2xl border border-gold/50 bg-surface p-4 shadow-sm focus-visible:outline focus-visible:outline-brand">
+          <div className="flex items-start justify-between gap-3 mb-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-ink break-words">
+                {s.clienteNombre}
               </p>
               <p className="text-xs text-ink-soft">
                 Comisionista: {s.comisionistaNombre}
               </p>
             </div>
-            <p className="money text-xl font-bold text-gold">
+            <p className="money shrink-0 whitespace-nowrap text-lg font-extrabold text-gold">
               S/ {(s.montoPrestado || 0).toFixed(2)}
             </p>
           </div>
@@ -182,6 +199,10 @@ export default function TabSolicitudesCredito() {
             <p>{s.totalCuotas} cuota{s.totalCuotas !== 1 ? 's' : ''}</p>
           </div>
 
+          {s.clienteId&&<>
+            {s.historialVerificado?<ResumenSolicitud prestamos={s.historial}/>:<p className="mb-3 rounded-xl bg-paper p-3 text-xs text-ink-soft">Historial pendiente de verificar con el servidor.</p>}
+            <Link to={'/clientes/'+encodeURIComponent(s.clienteId)+'?'+new URLSearchParams({seccion:'historial-pagos',solicitud:s.id})} onClick={()=>window.scrollTo(0,0)} className="mb-3 flex items-center justify-center gap-2 rounded-xl bg-brand p-3 text-sm font-bold text-white"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-5 w-5"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 16v-4m4 4V8m4 8v-6" strokeLinecap="round"/></svg>Evaluar cliente <span aria-hidden="true">›</span></Link>
+          </>}
           {rechazando === s.id ? (
             <div className="space-y-2">
               <input
@@ -228,7 +249,7 @@ export default function TabSolicitudesCredito() {
                 to={`/prestamos/${s.id}/cuotas`}
                 className="flex items-center justify-center rounded-lg border border-line bg-surface px-3 text-sm text-ink-soft"
               >
-                Ver
+                Ver cuotas
               </Link>
             </div>
           )}
@@ -237,4 +258,37 @@ export default function TabSolicitudesCredito() {
       </ul>
     </div>
   )
+}
+
+function ResumenSolicitud({prestamos}){
+  const [cronogramas,setCronogramas]=useState({})
+  const [hoy,setHoy]=useState(()=>diaFinanciero(new Date()))
+  const ids=prestamos.map(p=>p.id).sort().join(',')
+  useEffect(()=>{
+    const timer=setInterval(()=>setHoy(diaFinanciero(new Date())),60000)
+    return ()=>clearInterval(timer)
+  },[])
+  useEffect(()=>{
+    setCronogramas({})
+    if(!ids)return
+    let activo=true
+    const cancelar=ids.split(',').map(id=>onSnapshot(collection(db,'prestamos',id,'cuotas'),{includeMetadataChanges:true},snap=>{
+      if(activo&&!snap.metadata.fromCache)setCronogramas(prev=>({...prev,[id]:{cuotas:snap.docs.map(d=>d.data())}}))
+    },()=>{if(activo)setCronogramas(prev=>({...prev,[id]:{error:true}}))}))
+    return ()=>{activo=false;cancelar.forEach(fn=>fn())}
+  },[ids])
+  const h=calcularHistorialPagos(prestamos,cronogramas,hoy)
+  const moneda=n=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
+  const fila=(label,valor,color='text-ink')=><div className="flex items-center justify-between gap-2 py-1.5"><span className="text-xs text-ink-soft">{label}</span><strong className={'text-sm text-right '+color}>{valor}</strong></div>
+  return <section className="mb-3 rounded-xl border border-brand/15 bg-brand-soft p-3">
+    <h3 className="mb-1 text-xs font-extrabold uppercase tracking-wide text-brand">Historial crediticio</h3>
+    {!prestamos.length?<p className="text-sm text-ink-soft">Sin préstamos aprobados registrados.</p>:h.error?<p role="alert" className="text-sm text-danger">No se pudo verificar el historial.</p>:!h.completos?<p className="text-sm text-ink-soft">{prestamos.every(p=>cronogramas[p.id])?'Cronograma incompleto. Revisar historial.':'Consultando historial…'}</p>:<>
+      {fila('Préstamos cancelados',h.cerrados.length)}
+      {fila('Préstamos activos',h.activos.length)}
+      {fila('Cuotas vencidas',h.vencidas.length,h.vencidas.length?'text-danger':'text-ink')}
+      {fila('Puntualidad histórica',h.porcentaje===null?'Sin datos':h.porcentaje+'%')}
+      {fila('Saldo pendiente',h.saldo===null?'Sin verificar':moneda(h.saldo))}
+      {h.revision>0&&fila('Cobros por verificar',moneda(h.revision),'text-gold')}
+    </>}
+  </section>
 }
