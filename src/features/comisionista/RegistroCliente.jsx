@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { doc, updateDoc } from 'firebase/firestore'
 import { db } from '../../config/firebase'
 import { FotoPerfilCliente } from '../shared/FotoPerfilCliente'
@@ -31,6 +31,7 @@ export default function RegistroCliente({ onCerrar, onGuardado }) {
 
   // Validacion de DNI contra RENIEC (VerificaPE). Devuelve nombre completo
   // real sin enmascarar — se autocompleta directamente en el campo nombre.
+  const consultaDni=useRef({version:0,ultimo:null,nombreAuto:''})
   const [validacionDni, setValidacionDni] = useState(null) // null | 'cargando' | {data} | 'no_encontrado'
 
   // DNI duplicado: el unico chequeo de esta pantalla que SI bloquea el
@@ -70,34 +71,39 @@ export default function RegistroCliente({ onCerrar, onGuardado }) {
   }
 
   function handleDni(valor) {
-    const limpio = valor.replace(/\D/g, '').slice(0, 8)
-    actualizar('dni', limpio)
-    setValidacionDni(null) // se vuelve a validar si el usuario sigue editando
+    const limpio=valor.replace(/\D/g,'').slice(0,8)
+    consultaDni.current.version++
+    consultaDni.current.ultimo=null
+    const nombreAuto=consultaDni.current.nombreAuto
+    consultaDni.current.nombreAuto=''
+    setForm(f=>({...f,dni:limpio,nombre:nombreAuto&&f.nombre===nombreAuto?'':f.nombre}))
+    setValidacionDni(null)
     setClienteDuplicado(null)
   }
 
-  async function handleBlurDni() {
-    if (form.dni.length !== 8) return
+  async function handleBlurDni(reintentar=false) {
+    const dni=form.dni
+    if(dni.length!==8||(!reintentar&&consultaDni.current.ultimo===dni))return
+    const version=++consultaDni.current.version
+    consultaDni.current.ultimo=dni
+    const vigente=()=>consultaDni.current.version===version
     setValidacionDni('cargando')
     try {
-      const data = await consultarDni(form.dni)
-      setValidacionDni({ data })
-      if (data?.fullName) {
-        actualizar('nombre', data.fullName)
+      const data=await consultarDni(dni)
+      if(vigente()){
+        setValidacionDni({data})
+        if(data?.fullName){
+          consultaDni.current.nombreAuto=data.fullName
+          setForm(f=>f.dni===dni&&!f.nombre.trim()?{...f,nombre:data.fullName}:f)
+        }
       }
-    } catch (err) {
-      console.error('[RegistroCliente] Validacion DNI:', err)
-      // Nunca bloqueamos el formulario por esto - puede ser que la
-      // fuente publica simplemente no tenga el dato.
-      setValidacionDni('no_encontrado')
+    }catch(err){
+      if(vigente())setValidacionDni({error:err.message||'No se pudo consultar el DNI.'})
     }
-
-    try {
-      const existente = await buscarClientePorDni(form.dni)
-      setClienteDuplicado(existente)
-    } catch (err) {
-      console.error('[RegistroCliente] Validacion DNI duplicado:', err)
-    }
+    try{
+      const existente=await buscarClientePorDni(dni)
+      if(vigente())setClienteDuplicado(existente)
+    }catch(err){console.error('No se pudo comprobar DNI duplicado:',err?.code||err?.name)}
   }
 
   async function handleSubmit(e) {
@@ -161,7 +167,7 @@ export default function RegistroCliente({ onCerrar, onGuardado }) {
               required
               value={form.dni}
               onChange={(e) => handleDni(e.target.value)}
-              onBlur={handleBlurDni}
+              onBlur={()=>handleBlurDni()}
               maxLength={8}
               placeholder="12345678"
               className="mt-1 w-full rounded-lg border border-line bg-paper px-3 py-2.5 font-mono text-ink outline-none focus-visible:border-brand"
@@ -170,17 +176,19 @@ export default function RegistroCliente({ onCerrar, onGuardado }) {
 
           {/* Validacion informativa - nunca bloquea el formulario */}
           <div className="mb-4 min-h-[1.25rem]">
+            {form.dni.length===8&&!validacionDni&&<button type="button" onClick={()=>handleBlurDni()} className="text-xs font-bold text-brand underline">Consultar DNI</button>}
             {validacionDni === 'cargando' && (
               <p className="text-xs text-ink-soft">Verificando DNI...</p>
             )}
-            {validacionDni === 'no_encontrado' && (
-              <p className="text-xs text-warning">
-                No se encontro informacion publica de este DNI (puede ser normal).
-              </p>
+            {validacionDni?.error && (
+              <div className="space-y-1 text-xs text-warning" role="status">
+                <p>{validacionDni.error}</p>
+                <button type="button" onClick={()=>handleBlurDni(true)} className="font-bold text-brand underline">Reintentar consulta</button>
+              </div>
             )}
             {validacionDni?.data && (
               <p className="text-xs text-success">
-                ✓ DNI valido: {validacionDni.data.fullName}
+                ✓ Nombre encontrado: {validacionDni.data.fullName}
               </p>
             )}
             {clienteDuplicado && (

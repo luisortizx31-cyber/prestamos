@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { crearComisionista, buscarComisionistaPorDni } from '../../services/comisionistasService'
 import { validarDni, validarPin } from '../../utils/authVirtual'
 import { consultarDni } from '../../services/dniLookupService'
@@ -19,6 +19,7 @@ export default function RegistroComisionista({ onCerrar, onGuardado }) {
 
   // Validacion de DNI contra RENIEC (VerificaPE), igual que en el
   // registro de clientes: autocompleta el nombre y es solo informativa.
+  const consultaDni=useRef({version:0,ultimo:null,nombreAuto:''})
   const [validacionDni, setValidacionDni] = useState(null) // null | 'cargando' | {data} | 'no_encontrado'
 
   // DNI duplicado: el unico chequeo de esta pantalla que SI bloquea el
@@ -30,31 +31,39 @@ export default function RegistroComisionista({ onCerrar, onGuardado }) {
   }
 
   function handleDni(valor) {
-    actualizar('dni', valor.replace(/\D/g, '').slice(0, 8))
+    const limpio=valor.replace(/\D/g,'').slice(0,8)
+    consultaDni.current.version++
+    consultaDni.current.ultimo=null
+    const nombreAuto=consultaDni.current.nombreAuto
+    consultaDni.current.nombreAuto=''
+    setForm(f=>({...f,dni:limpio,nombre:nombreAuto&&f.nombre===nombreAuto?'':f.nombre}))
     setValidacionDni(null)
     setComisionistaDuplicado(null)
   }
 
-  async function handleBlurDni() {
-    if (form.dni.length !== 8) return
+  async function handleBlurDni(reintentar=false) {
+    const dni=form.dni
+    if(dni.length!==8||(!reintentar&&consultaDni.current.ultimo===dni))return
+    const version=++consultaDni.current.version
+    consultaDni.current.ultimo=dni
+    const vigente=()=>consultaDni.current.version===version
     setValidacionDni('cargando')
     try {
-      const data = await consultarDni(form.dni)
-      setValidacionDni({ data })
-      if (data?.fullName) {
-        actualizar('nombre', data.fullName)
+      const data=await consultarDni(dni)
+      if(vigente()){
+        setValidacionDni({data})
+        if(data?.fullName){
+          consultaDni.current.nombreAuto=data.fullName
+          setForm(f=>f.dni===dni&&!f.nombre.trim()?{...f,nombre:data.fullName}:f)
+        }
       }
-    } catch (err) {
-      console.error('[RegistroComisionista] Validacion DNI:', err)
-      setValidacionDni('no_encontrado')
+    }catch(err){
+      if(vigente())setValidacionDni({error:err.message||'No se pudo consultar el DNI.'})
     }
-
-    try {
-      const existente = await buscarComisionistaPorDni(form.dni)
-      setComisionistaDuplicado(existente)
-    } catch (err) {
-      console.error('[RegistroComisionista] Validacion DNI duplicado:', err)
-    }
+    try{
+      const existente=await buscarComisionistaPorDni(dni)
+      if(vigente())setComisionistaDuplicado(existente)
+    }catch(err){console.error('No se pudo comprobar DNI duplicado:',err?.code||err?.name)}
   }
 
   function handlePin(valor) {
@@ -109,7 +118,7 @@ export default function RegistroComisionista({ onCerrar, onGuardado }) {
               required
               value={form.dni}
               onChange={(e) => handleDni(e.target.value)}
-              onBlur={handleBlurDni}
+              onBlur={()=>handleBlurDni()}
               placeholder="12345678"
               maxLength={8}
               className="w-full rounded-lg border border-line bg-paper px-3 py-2.5 font-mono text-ink outline-none focus-visible:border-brand"
@@ -118,17 +127,19 @@ export default function RegistroComisionista({ onCerrar, onGuardado }) {
 
           {/* Validacion informativa - nunca bloquea el formulario */}
           <div className="mb-4 min-h-[1.25rem]">
+            {form.dni.length===8&&!validacionDni&&<button type="button" onClick={()=>handleBlurDni()} className="text-xs font-bold text-brand underline">Consultar DNI</button>}
             {validacionDni === 'cargando' && (
               <p className="text-xs text-ink-soft">Verificando DNI...</p>
             )}
-            {validacionDni === 'no_encontrado' && (
-              <p className="text-xs text-warning">
-                No se encontro informacion publica de este DNI (puede ser normal).
-              </p>
+            {validacionDni?.error && (
+              <div className="space-y-1 text-xs text-warning" role="status">
+                <p>{validacionDni.error}</p>
+                <button type="button" onClick={()=>handleBlurDni(true)} className="font-bold text-brand underline">Reintentar consulta</button>
+              </div>
             )}
             {validacionDni?.data && (
               <p className="text-xs text-success">
-                ✓ DNI valido: {validacionDni.data.fullName}
+                ✓ Nombre encontrado: {validacionDni.data.fullName}
               </p>
             )}
             {comisionistaDuplicado && (
