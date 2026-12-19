@@ -247,45 +247,28 @@ export default function PanelMaestro() {
       )}
 
       {totalPendientes > 0 && (
-        <div className="flex flex-wrap items-center gap-3 border-b border-gold/30 bg-gold-soft px-4 py-3">
-          {/* Puntito parpadeante — llama la atencion sin abrir cada pestaña */}
-          <span className="relative flex h-2.5 w-2.5 shrink-0">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-danger opacity-75" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-danger" />
-          </span>
-
-          <p className="flex-1 min-w-[12rem] text-sm text-gold">
-            <span className="font-semibold">Operaciones por aprobar: </span>
-            {[
-              pendientes.solicitudes > 0 &&
-                `${pendientes.solicitudes} solicitud${pendientes.solicitudes !== 1 ? 'es' : ''} de prestamo`,
-              pendientes.cobros > 0 &&
-                `${pendientes.cobros} cobro${pendientes.cobros !== 1 ? 's' : ''} por verificar`,
-              pendientes.recalendarizaciones > 0 &&
-                `${pendientes.recalendarizaciones} recalendarizacion${pendientes.recalendarizaciones !== 1 ? 'es' : ''}`,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-
-          <div className="flex shrink-0 gap-2">
-            {pendientes.solicitudes > 0 && (
-              <button
-                onClick={() => setTabActiva('solicitudes')}
-                className="rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-white active:scale-95 transition-transform"
-              >
-                Ver solicitudes
-              </button>
-            )}
-            {(pendientes.cobros > 0 || pendientes.recalendarizaciones > 0) && (
-              <Link
-                to="/conciliacion"
-                className="rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-white active:scale-95 transition-transform"
-              >
-                Ver caja
-              </Link>
-            )}
-          </div>
+        <div aria-label="Operaciones pendientes" className="mx-auto grid w-full max-w-2xl gap-2 px-4 pt-3 sm:grid-cols-2">
+          {pendientes.solicitudes > 0 && (
+            <button type="button" onClick={()=>setTabActiva('solicitudes')} className="flex min-h-12 min-w-0 items-center gap-3 rounded-xl border border-gold/25 bg-gold-soft px-3 py-2 text-left text-gold shadow-sm active:scale-[0.99]">
+              <span className="flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-surface px-2 text-lg font-extrabold tabular-nums">{pendientes.solicitudes}</span>
+              <span className="min-w-0 flex-1 text-sm font-extrabold leading-tight">Solicitudes por aprobar</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0"><path d="m9 6 6 6-6 6"/></svg>
+            </button>
+          )}
+          {pendientes.cobros > 0 && (
+            <Link to="/conciliacion" className="flex min-h-12 min-w-0 items-center gap-3 rounded-xl border border-[#cad9e8] bg-[#e7eff7] px-3 py-2 text-left text-[#244c70] shadow-sm active:scale-[0.99]">
+              <span className="flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-white px-2 text-lg font-extrabold tabular-nums">{pendientes.cobros}</span>
+              <span className="min-w-0 flex-1 text-sm font-extrabold leading-tight">Cobros por verificar</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0"><path d="m9 6 6 6-6 6"/></svg>
+            </Link>
+          )}
+          {pendientes.recalendarizaciones > 0 && (
+            <Link to="/conciliacion" className="flex min-h-12 min-w-0 items-center gap-3 rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-left text-brand shadow-sm active:scale-[0.99]">
+              <span className="flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-surface px-2 text-lg font-extrabold tabular-nums">{pendientes.recalendarizaciones}</span>
+              <span className="min-w-0 flex-1 text-sm font-extrabold leading-tight">Recalendarizaciones por aprobar</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0"><path d="m9 6 6 6-6 6"/></svg>
+            </Link>
+          )}
         </div>
       )}
 
