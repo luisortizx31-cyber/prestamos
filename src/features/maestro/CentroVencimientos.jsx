@@ -1,3 +1,4 @@
+import { BuscadorDestacado } from '../shared/BuscadorDestacado'
 import { useEffect, useMemo, useState } from 'react'
 import { ExportarRecordatorios } from '../shared/ExportarRecordatorios'
 import { Link } from 'react-router-dom'
@@ -247,7 +248,7 @@ export default function CentroVencimientos({maestroId, resumen=false, onAbrir, s
       <h3 id="clientes-vencimientos" className="border-t border-line pt-4 text-base font-extrabold text-brand">CLIENTES <span className="text-xs font-medium text-ink-soft">· {visibles.length} resultados</span></h3>
       <div className="grid grid-cols-2 gap-2">{[['todos','Todos los contactos',pendientes.length],['enviados','Enviados',estadoContactos==='listo'?enviados.length:'—']].map(([id,label,n])=><button type="button" key={id} aria-pressed={filtroContacto===id} disabled={id==='enviados'&&estadoContactos!=='listo'} onClick={()=>{setFiltroContacto(id);setLimite(5);setExpandido(null)}} className={'min-w-0 rounded-xl border p-3 text-center transition active:scale-[0.98] disabled:opacity-50 '+(filtroContacto===id?'bg-brand text-white border-brand shadow-sm':'border-line bg-surface text-brand')}><span className="block text-2xl font-extrabold tabular-nums">{n}</span><span className="mt-1 block text-xs font-bold leading-tight">{label}</span></button>)}</div>
       <div className="grid gap-2"><select aria-label="Ordenar clientes" value={orden} onChange={e=>{setOrden(e.target.value);setLimite(5)}} className="w-full rounded-xl border border-line bg-paper p-2 text-sm"><option value="atraso">Ordenar por antigüedad</option><option value="saldo">Mayor saldo pendiente</option><option value="nombre">Nombre (A–Z)</option></select></div>
-      <label className="block text-xs font-bold text-ink-soft">Buscar cliente<input type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimite(5);setExpandido(null)}} placeholder="Buscar por nombre, DNI o celular" className="mt-1 w-full rounded-xl border border-line bg-paper p-3 text-sm"/></label>
+      <BuscadorDestacado value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimite(5);setExpandido(null)}} onClear={()=>{setBusqueda('');setLimite(5);setExpandido(null)}}/>
       {baseVista.length>baseAvisos.length&&<p className="text-xs text-ink-soft">Los próximos vencimientos aparecen para avisar un día antes.</p>}
       {!visibles.length&&<p className="rounded-xl bg-paper p-3 text-sm text-ink-soft">No hay clientes en esta categoría.</p>}
       <div className="divide-y divide-line">{visibles.slice(0,limite).map(f=><article key={f.id} className="py-2">

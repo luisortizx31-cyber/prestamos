@@ -1,3 +1,4 @@
+import { BuscadorDestacado } from '../shared/BuscadorDestacado'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
@@ -166,11 +167,7 @@ export default function ChecklistDelDia({rapida=false}) {
 
   const buscador = (!cargando && !errorCarga && items.length > 0 && (
           <div className={rapida?"mb-2":"mb-4"}>
-            <div className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-surface px-3 shadow-sm focus-within:border-brand">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-5 w-5 shrink-0 text-ink-soft"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
-              <input type="search" aria-label="Buscar cliente para cobrar" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none focus:!outline-none focus-visible:!outline-none [&::-webkit-search-cancel-button]:hidden"/>
-              {busqueda&&<button type="button" aria-label="Limpiar búsqueda" onClick={()=>setBusqueda('')} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-soft"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-4 w-4"><path d="m6 6 12 12M18 6 6 18"/></svg></button>}
-            </div>
+            <BuscadorDestacado value={busqueda} onChange={e=>setBusqueda(e.target.value)} onClear={()=>setBusqueda('')}/>
             {!!busqueda.trim()&&<p role="status" className="mt-1.5 px-1 text-xs text-ink-soft">{itemsFiltrados.length} {itemsFiltrados.length===1?'cuota encontrada':'cuotas encontradas'} · {grupos.length} {grupos.length===1?'cliente':'clientes'}</p>}
           </div>
         ))

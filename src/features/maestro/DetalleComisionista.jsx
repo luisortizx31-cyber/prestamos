@@ -1,3 +1,4 @@
+import { BuscadorDestacado } from '../shared/BuscadorDestacado'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { AvatarBusqueda } from '../shared/AvatarBusqueda'
 import { VisorFoto } from '../shared/VisorFoto'
@@ -170,7 +171,7 @@ export default function DetalleComisionista() {
         <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-extrabold">Cartera del comisionista</h2><p className="text-xs text-ink-soft">{clientes.length} clientes · {prestamos.length} préstamos registrados</p></div><button type="button" onClick={cargar} className="rounded-lg border border-line px-3 py-2 text-xs font-bold text-brand">Actualizar</button></div>
           <div className="grid grid-cols-3 gap-1 rounded-xl bg-paper p-1">{[['clientes','Clientes'],['prestamos','Préstamos'],['cobranzas','Cobranzas']].map(([id,label])=><button key={id} type="button" aria-pressed={vista===id} onClick={()=>{setVista(id);setBusqueda('')}} className={'rounded-lg py-3 text-sm font-bold '+(vista===id?'bg-brand text-white':'text-ink-soft')}>{label}</button>)}</div>
-          {vista!=='cobranzas'&&<input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder={vista==='clientes'?'Buscar nombre, DNI o celular':'Buscar cliente o número de préstamo'} className="w-full rounded-xl border border-line bg-paper p-3 text-sm"/>}
+          {vista!=='cobranzas'&&<BuscadorDestacado titulo={vista==='clientes'?'Buscar cliente':'Buscar préstamo'} value={busqueda} onChange={e=>setBusqueda(e.target.value)} onClear={()=>setBusqueda('')} placeholder={vista==='clientes'?'Nombre, DNI o celular':'Cliente o número de préstamo'}/>}
           {vista==='clientes'&&<>
             <p className="text-xs text-ink-soft">{clientesFiltrados.length} clientes encontrados</p>
             <div className="overflow-hidden rounded-xl border border-line bg-surface divide-y divide-line">{clientesFiltrados.map(c=>{

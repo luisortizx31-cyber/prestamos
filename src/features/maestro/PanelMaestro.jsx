@@ -1,3 +1,4 @@
+import { BuscadorDestacado } from '../shared/BuscadorDestacado'
 import { AtajosCobranza } from '../shared/AtajosCobranza'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { MenuPantalla } from '../shared/PreferenciasPantalla'
@@ -88,15 +89,7 @@ function BuscadorGlobalClientes({ maestroId }) {
 
   return (
     <section className="mb-6 rounded-2xl border border-line bg-surface p-4 shadow-sm">
-      <label htmlFor="buscador-global-clientes" className="mb-2 block text-sm font-bold text-ink">Buscar cliente</label>
-      <div className="flex items-center gap-2 rounded-xl border border-line bg-paper px-3">
-        <span aria-hidden="true">🔍</span>
-        <input id="buscador-global-clientes" type="search" autoComplete="off" value={texto}
-          onChange={e => { setTexto(e.target.value); setLimite(20); if(error) {setError(false);setIntento(n=>n+1)} }}
-          placeholder="DNI, nombre o celular"
-          className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none" />
-        {texto && <button type="button" aria-label="Limpiar búsqueda" onClick={()=>{setTexto('');setLimite(20)}} className="text-ink-soft px-1">✕</button>}
-      </div>
+      <BuscadorDestacado id="buscador-global-clientes" value={texto} onChange={e => { setTexto(e.target.value); setLimite(20); if(error) {setError(false);setIntento(n=>n+1)} }} onClear={()=>{setTexto('');setLimite(20)}} placeholder="DNI, nombre o celular"/>
       {buscar && error && <div role="alert" className="mt-3 text-sm text-danger">No se pudo cargar la cartera. <button type="button" onClick={()=>{setError(false);setIntento(n=>n+1)}} className="underline">Reintentar</button></div>}
       {buscar && !error && !datos && <p role="status" className="mt-3 text-sm text-ink-soft">Buscando clientes…</p>}
       {buscar && datos && !error && <>

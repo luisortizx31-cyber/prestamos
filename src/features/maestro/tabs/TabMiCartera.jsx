@@ -1,3 +1,4 @@
+import { BuscadorDestacado } from '../../shared/BuscadorDestacado'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { collection, getDocs } from 'firebase/firestore'
@@ -73,7 +74,7 @@ export default function TabMiCartera(){
   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
    {[['Clientes registrados',cargando||error?'—':clientes.length],['Préstamos activos',listo?filas.reduce((s,f)=>s+f.activos,0):'—'],['Saldo pendiente',listo?dinero(filas.reduce((s,f)=>s+f.saldo,0)):'—']].map(([label,v])=>label==='Clientes registrados'?<button key={label} type="button" aria-expanded={listaAbierta&&!termino} aria-controls="lista-mi-cartera" disabled={cargando||!!error} onClick={()=>{setBusqueda('');setListaAbierta(termino?true:!listaAbierta);setLimite(5)}} className="rounded-xl border border-brand/30 bg-surface p-3 text-left hover:bg-brand-soft"><p className="text-xs text-ink-soft">{label}</p><p className="money mt-1 text-lg font-extrabold text-brand">{v}</p><p className="mt-1 text-xs font-bold text-brand">{listaAbierta&&!termino?'Ocultar clientes ⌃':'Ver clientes ⌄'}</p></button>:<div key={label} className="rounded-xl border border-line bg-surface p-3"><p className="text-xs text-ink-soft">{label}</p><p className="money mt-1 text-lg font-extrabold text-brand">{v}</p></div>)}
   </div>
-  <div className="rounded-xl border border-line bg-surface p-3"><label htmlFor="buscar-mi-cartera" className="mb-2 block text-sm font-bold">Buscar cliente</label><input id="buscar-mi-cartera" type="search" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setListaAbierta(false);setLimite(5)}} placeholder="Nombre, DNI o celular" className="w-full rounded-lg border border-line bg-paper p-3 text-sm"/></div>
+  <BuscadorDestacado id="buscar-mi-cartera" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setListaAbierta(false);setLimite(5)}} onClear={()=>{setBusqueda('');setListaAbierta(false);setLimite(5)}}/>
   {cargando?<p role="status" className="text-sm text-ink-soft">Cargando cartera…</p>:error?<p role="alert" className="text-sm text-danger">{error} <button type="button" onClick={cargar} className="underline">Reintentar</button></p>:!termino&&!listaAbierta?<div className="rounded-xl border border-dashed border-line p-5 text-center text-sm text-ink-soft">Escribe un nombre, DNI o celular para encontrar un cliente.</div>:<>
    <p id="lista-mi-cartera" className="text-xs text-ink-soft">Mostrando {visibles.length} de {filtrados.length} clientes</p>
    {!filtrados.length&&<p className="rounded-xl border border-dashed border-line p-5 text-center text-sm text-ink-soft">{clientes.length?'No se encontraron clientes.':'Todavía no registraste clientes propios.'}</p>}

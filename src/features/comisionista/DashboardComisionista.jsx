@@ -1,3 +1,4 @@
+import { BuscadorDestacado } from '../shared/BuscadorDestacado'
 import { AtajosCobranza } from '../shared/AtajosCobranza'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { PreferenciasPantalla, MenuPantalla } from '../shared/PreferenciasPantalla'
@@ -123,8 +124,7 @@ export default function DashboardComisionista() {
             <p className="mt-1 text-sm text-white/80">{perfil?.nombre} · Mi cartera</p>
           </div>
           <div className="mb-4 rounded-2xl border border-line bg-surface p-3 shadow-sm">
-            <label className="text-xs font-bold text-ink-soft">Buscar en mi cartera</label>
-            <input type="search" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="DNI, nombre o celular" className="mt-2 w-full rounded-xl border border-line bg-paper p-3 text-sm"/>
+            <BuscadorDestacado value={busqueda} onChange={e=>setBusqueda(e.target.value)} onClear={()=>setBusqueda('')} placeholder="DNI, nombre o celular"/>
             {busqueda.trim().length>0&&<div className="mt-2 divide-y divide-line">{clientes.filter(c=>coincideCliente(c,busqueda)).slice(0,5).map(c=><div key={c.id} className="flex items-center gap-3 py-2.5"><AvatarBusqueda cliente={c} onVer={setFotoAmpliada}/><Link to={'/clientes/'+c.id} state={{volverVista:'clientes',volverBusqueda:busqueda}} className="flex min-w-0 flex-1 items-center gap-2"><span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold text-ink">{c.nombre||'Sin nombre'}</span><span className="mt-1 block"><EtiquetaEstadoCliente estado={c.estado}/></span></span><span className="text-ink-soft">›</span></Link></div>)}<button type="button" onClick={()=>{setPantalla('clientes')}} className="py-2 text-xs font-semibold text-brand">Ver todos los resultados</button></div>}
           </div>
           
@@ -148,7 +148,7 @@ export default function DashboardComisionista() {
         {pantalla==='nuevo-prestamo' && <section className="space-y-3">
           <div><h2 className="text-xl font-extrabold text-ink">Nuevo préstamo</h2><p className="text-sm text-ink-soft">Selecciona un cliente de tu cartera para registrar una solicitud.</p></div>
           {avisoPrestamo&&<p role="status" className="rounded-xl bg-brand-soft p-3 text-sm font-semibold text-brand">{avisoPrestamo}</p>}
-          <input type="search" aria-label="Buscar cliente para préstamo" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="w-full rounded-xl border border-line bg-surface p-3 text-sm"/>
+          <BuscadorDestacado value={busqueda} onChange={e=>setBusqueda(e.target.value)} onClear={()=>setBusqueda('')}/>
           {cargando?<p className="text-sm text-ink-soft">Cargando clientes…</p>:(()=>{
             const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
             const q=normalizar(busqueda)
@@ -162,11 +162,7 @@ export default function DashboardComisionista() {
             <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand">Mi cartera</p><h2 className="mt-1 text-2xl font-extrabold tracking-tight text-ink">{pantalla==='solicitudes'?'Solicitudes pendientes':'Mis clientes'}</h2></div>
             <button type="button" aria-expanded={listaAbierta} onClick={()=>{setBusqueda('');setListaAbierta(v=>!v);setLimite(5)}} className="shrink-0 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 text-xs font-bold text-brand">{cargando?'…':(pantalla==='solicitudes'?clientesConPendiente.size:clientes.length)+' clientes'} {listaAbierta?'⌃':'⌄'}</button>
           </div>
-          <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-3 shadow-sm focus-within:border-brand">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-5 w-5 shrink-0 text-ink-soft"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4" strokeLinecap="round"/></svg>
-            <input type="search" aria-label="Buscar cliente" value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-3.5 text-sm text-ink outline-none"/>
-            {busqueda&&<button type="button" aria-label="Limpiar búsqueda" onClick={()=>setBusqueda('')} className="px-2 py-2 text-lg text-ink-soft">×</button>}
-          </div>
+          <BuscadorDestacado value={busqueda} onChange={e=>setBusqueda(e.target.value)} onClear={()=>setBusqueda('')}/>
           {cargando?<p role="status" className="text-sm text-ink-soft">Cargando clientes…</p>:(()=>{
             const normalizar=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
             const q=normalizar(busqueda)

@@ -1,3 +1,4 @@
+import { BuscadorDestacado } from '../../shared/BuscadorDestacado'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { listarComisionistas } from '../../../services/comisionistasService'
@@ -92,13 +93,7 @@ export default function TabComisionistas() {
         <span className="text-3xl">🧑‍💼</span>
       </div>
 
-      <input
-        type="search"
-        value={busqueda}
-        onChange={(e) => setBusqueda(e.target.value)}
-        placeholder="Buscar por nombre o DNI…"
-        className="mb-4 w-full rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-ink placeholder:text-ink-soft/60 outline-none focus-visible:border-brand"
-      />
+      <BuscadorDestacado titulo="Buscar comisionista" value={busqueda} onChange={e=>setBusqueda(e.target.value)} onClear={()=>setBusqueda('')} placeholder="Nombre o DNI" className="mb-4"/>
 
       {cargando && <p className="text-ink-soft">Cargando…</p>}
       {error && <p className="text-danger">{error}</p>}

@@ -1,3 +1,4 @@
+import { BuscadorDestacado } from '../../shared/BuscadorDestacado'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { collection, getDocs, query, where } from 'firebase/firestore'
@@ -198,10 +199,7 @@ export default function TabCobranza() {
         {[['Clientes',clientes.length,'bg-brand text-white'],['Comisionistas',comisionistas.length,'bg-[#e7eff7] text-[#244c70]'],['Mi cartera',clientes.filter(c=>c.comisionistaId===usuarioAuth?.uid).length,'bg-gold-soft text-[#74541c]']].map(([label,n,color])=><div key={label} className={'min-w-0 px-1 py-2 text-center sm:px-3 sm:py-3 '+color}><p className="money text-xl font-extrabold leading-tight">{n}</p><p className="mt-0.5 text-xs font-medium leading-tight">{label}</p></div>)}
       </div>
       <div className="mb-3 space-y-2.5 rounded-xl border border-line bg-surface p-3 shadow-sm">
-        <div className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-paper px-3 focus-within:border-brand">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-5 w-5 shrink-0 text-ink-soft"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg>
-          <input type="search" aria-label="Buscar cliente" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimites({})}} placeholder="Nombre, DNI o celular" className="min-w-0 flex-1 bg-transparent py-2 text-sm text-ink outline-none"/>
-        </div>
+        <BuscadorDestacado value={busqueda} onChange={e=>{setBusqueda(e.target.value);setLimites({})}} onClear={()=>{setBusqueda('');setLimites({})}}/>
         <label className="flex items-center gap-3 text-xs font-medium text-ink-soft"><span className="shrink-0">Cartera</span><select value={filtroCartera} onChange={e=>{setFiltroCartera(e.target.value);setLimites({})}} className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-2.5 py-2 text-sm text-ink"><option value="">{excluirDestino?'Todas las otras carteras':'Todas las carteras'}</option>{(!excluirDestino||destinoId!==usuarioAuth?.uid)&&<option value={usuarioAuth?.uid||''}>Mi cartera (Maestro)</option>}{comisionistas.filter(c=>!excluirDestino||c.id!==destinoId).map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5"><p role="status" className="min-w-0 flex-1 text-xs font-medium text-ink-soft">{clientesFiltrados.length} {clientesFiltrados.length===1?'cliente':'clientes'}</p><button type="button" onClick={activarTraslado} disabled={moviendo} aria-pressed={modoMover} aria-controls="panel-traslado-clientes" className={'min-h-9 rounded-lg border px-2.5 py-2 text-xs font-bold '+(modoMover?'border-brand bg-brand text-white':'border-brand/20 bg-brand-soft text-brand')}>{modoMover?'Salir del traslado':'Trasladar clientes'}</button>
         <BotonExportarExcel
