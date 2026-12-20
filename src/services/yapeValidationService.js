@@ -1,10 +1,15 @@
 import {
   doc,
   getDoc,
+  collection,
+  query,
+  where,
+  getDocsFromServer,
   runTransaction,
   serverTimestamp,
   increment,
 } from 'firebase/firestore'
+import { resumirCuotasAnteriores, textoCuotas } from '../utils/cuotasAnteriores'
 import { db, auth } from '../config/firebase'
 import { recalcularEstadoCliente } from './clienteEstadoService'
 import { notificarMaestro } from './notificacionesPushService'
@@ -27,6 +32,13 @@ export async function existeCodigoYape(codigoYape) {
   const ref = doc(db, 'codigos_yape_registrados', codigoYape.trim())
   const snap = await getDoc(ref)
   return snap.exists()
+}
+
+// Consulta de solo lectura; el where respeta la regla de acceso del comisionista.
+export async function consultarCuotasParaAviso(prestamoId, comisionistaId) {
+  if(!prestamoId||!comisionistaId)throw new Error('No se pudo identificar el préstamo.')
+  const snap=await getDocsFromServer(query(collection(db,'prestamos',prestamoId,'cuotas'),where('comisionistaId','==',comisionistaId)))
+  return snap.docs.map(d=>({id:d.id,...d.data()}))
 }
 
 const TOLERANCIA_DECIMAL = 0.01
@@ -107,7 +119,7 @@ export async function registrarPagoConValidacionYape({
   const yapeRef = doc(db, 'codigos_yape_registrados', codigo)
   const cuotaRef = doc(db, 'prestamos', prestamoId, 'cuotas', cuotaId)
 
-  const directo = await runTransaction(db, async (transaction) => {
+  const {directo,numero} = await runTransaction(db, async (transaction) => {
     const yapeSnap = await transaction.get(yapeRef)
     if (yapeSnap.exists()) throw new CodigoYapeDuplicadoError(codigo)
 
@@ -121,7 +133,7 @@ export async function registrarPagoConValidacionYape({
     const contexto=await contextoCobro(transaction,prestamoId,clienteId,comisionistaId)
     await aplicarCobro(transaction,cuotaRef,cuotaSnap.data(),monto,{metodoPago:METODO_PAGO.YAPE,codigoYape:codigo,montoEfectivo:null},contexto,clienteId)
     transaction.set(yapeRef,{codigoYape:codigo,prestamoId,cuotaId,comisionistaId,monto,fechaRegistro:serverTimestamp(),registradoPorUid:contexto.uid})
-    return contexto.directo
+    return {directo:contexto.directo,numero:cuotaSnap.data().numero}
   })
 
   // Fuera de la transaccion: si falla, no revierte el registro del
@@ -133,7 +145,7 @@ export async function registrarPagoConValidacionYape({
     console.error('[registrarPagoConValidacionYape] No se pudo recalcular estado:', err)
   }
 
-  if(!directo) await notificarCobroPorVerificar(clienteId, monto)
+  if(!directo) await notificarCobroPorVerificar(clienteId, monto, prestamoId, comisionistaId, numero)
   return {directo}
 }
 
@@ -151,7 +163,7 @@ export async function registrarPagoEfectivo({
 }) {
   const cuotaRef = doc(db, 'prestamos', prestamoId, 'cuotas', cuotaId)
 
-  const directo = await runTransaction(db, async (transaction) => {
+  const {directo,numero} = await runTransaction(db, async (transaction) => {
     const cuotaSnap = await transaction.get(cuotaRef)
     if (!cuotaSnap.exists()) throw new Error(`La cuota ${cuotaId} no existe.`)
     if (cuotaSnap.data().estado !== ESTADO_CUOTA.PENDIENTE) {
@@ -161,7 +173,7 @@ export async function registrarPagoEfectivo({
 
     const contexto=await contextoCobro(transaction,prestamoId,clienteId,comisionistaId)
     await aplicarCobro(transaction,cuotaRef,cuotaSnap.data(),monto,{metodoPago:METODO_PAGO.EFECTIVO,codigoYape:null,montoEfectivo:monto,comisionistaId},contexto,clienteId)
-    return contexto.directo
+    return {directo:contexto.directo,numero:cuotaSnap.data().numero}
   })
 
   try {
@@ -170,7 +182,7 @@ export async function registrarPagoEfectivo({
     console.error('[registrarPagoEfectivo] No se pudo recalcular estado:', err)
   }
 
-  if(!directo) await notificarCobroPorVerificar(clienteId, monto)
+  if(!directo) await notificarCobroPorVerificar(clienteId, monto, prestamoId, comisionistaId, numero)
   return {directo}
 }
 
@@ -179,13 +191,23 @@ export async function registrarPagoEfectivo({
  * Conciliacion de Caja. Fire-and-forget: si falla, no debe tumbar el
  * registro del cobro, que ya quedo confirmado en Firestore arriba.
  */
-async function notificarCobroPorVerificar(clienteId, monto) {
+async function notificarCobroPorVerificar(clienteId, monto, prestamoId, comisionistaId, numero) {
   try {
     const clienteSnap = await getDoc(doc(db, 'clientes', clienteId))
     const nombreCliente = clienteSnap.exists() ? clienteSnap.data().nombre : 'un cliente'
+    let resumen=null
+    if(Number(numero)>1){
+      try{resumen=resumirCuotasAnteriores(await consultarCuotasParaAviso(prestamoId,comisionistaId),numero)}catch(err){console.warn('[notificarCobroPorVerificar] No se verificaron cuotas anteriores:',err)}
+    }
+    const fueraDeOrden=!!resumen?.pendientes.length
+    const lista=n=>textoCuotas(n.slice(0,8))+(n.length>8?' y '+(n.length-8)+' más':'')
+    const partes=[`${nombreCliente} · Cuota ${numero??'—'} · S/ ${Number(monto).toFixed(2)}`]
+    if(fueraDeOrden)partes.push('Debe cuotas '+lista(resumen.pendientes)+' (S/ '+resumen.saldo.toFixed(2)+')')
+    if(resumen?.porVerificar.length)partes.push('Por verificar: '+lista(resumen.porVerificar))
+    if(Number(numero)>1&&(!resumen||resumen.incompleto))partes.push('Revisar cuotas anteriores')
     await notificarMaestro({
-      title: '💰 Cobro por verificar',
-      body: `${nombreCliente} — S/ ${monto}`,
+      title: fueraDeOrden?'⚠️ Cobro fuera de orden':'💰 Cobro por verificar',
+      body: partes.join(' · '),
       url: '/conciliacion',
     })
   } catch (err) {

@@ -1,3 +1,5 @@
+import { AvisoCuotasAnteriores } from './AvisoCuotasAnteriores'
+import { resumirCuotasAnteriores } from '../../utils/cuotasAnteriores'
 import { useRole } from '../../hooks/useRole'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { doc, getDoc } from 'firebase/firestore'
@@ -6,6 +8,7 @@ import {
   registrarPagoConValidacionYape,
   registrarPagoEfectivo,
   existeCodigoYape,
+  consultarCuotasParaAviso,
   CodigoYapeDuplicadoError,
   METODO_PAGO,
 } from '../../services/yapeValidationService'
@@ -33,6 +36,16 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
   const [advertencia, setAdvertencia] = useState(null)
   const [resultado, setResultado] = useState(null)
   const [cliente, setCliente] = useState({nombre:cuota.clienteNombre||'',dni:cuota.clienteDni||''})
+  const [resumenAnterior,setResumenAnterior]=useState(null)
+  const [cargandoAnteriores,setCargandoAnteriores]=useState(Number(cuota.numero)>1)
+  useEffect(()=>{
+    let activo=true
+    setResumenAnterior(null)
+    if(Number(cuota.numero)===1){setCargandoAnteriores(false);return}
+    setCargandoAnteriores(true)
+    consultarCuotasParaAviso(prestamoId,comisionistaId).then(cuotas=>{if(activo)setResumenAnterior(resumirCuotasAnteriores(cuotas,cuota.numero))}).catch(()=>{if(activo)setResumenAnterior(null)}).finally(()=>{if(activo)setCargandoAnteriores(false)})
+    return ()=>{activo=false}
+  },[prestamoId,comisionistaId,cuota.numero])
   const bloqueo=useRef(false)
   const consultaCodigo=useRef(0)
   useEffect(()=>{
@@ -74,7 +87,7 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
   }
 
   async function confirmar() {
-    if (bloqueo.current||!montoValido||!metodo||resultado||
+    if (bloqueo.current||cargandoAnteriores||!montoValido||!metodo||resultado||
        (metodo===METODO_PAGO.YAPE&&(!codigo.trim()||advertencia||verificando))) return
     bloqueo.current=true
     setEnviando(true)
@@ -95,7 +108,7 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
     }
   }
 
-  if(resultado)return <ResultadoCobro resultado={resultado} cliente={cliente} cuota={cuota} onCerrar={onCerrar} onCorregir={()=>{setResultado(null);setCodigo('');setAdvertencia(null);setVerificando(false);consultaCodigo.current++}}/>
+  if(resultado)return <ResultadoCobro resultado={resultado} cliente={cliente} cuota={cuota} resumenAnterior={resumenAnterior} onCerrar={onCerrar} onCorregir={()=>{setResultado(null);setCodigo('');setAdvertencia(null);setVerificando(false);consultaCodigo.current++}}/>
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 backdrop-blur-sm">
@@ -117,6 +130,7 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
           <button type="button" disabled={enviando} aria-label="Cerrar registro de cobro" onClick={()=>{if(!bloqueo.current)onCerrar()}} className="text-2xl leading-none text-ink-soft px-1">×</button>
         </div>
 
+        <AvisoCuotasAnteriores numero={cuota.numero} resumen={resumenAnterior} cargando={cargandoAnteriores} className="mb-3"/>
         <div className="mb-5">
           <label className="block text-sm font-medium text-ink mb-1">Monto a cobrar ahora</label>
           <div className="flex items-center gap-2 rounded-xl border border-line bg-paper px-4 py-3 focus-within:border-brand">
@@ -203,7 +217,7 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
             </p>
             <button
               onClick={confirmar}
-              disabled={!codigo.trim() || !!advertencia || verificando || enviando || !montoValido}
+              disabled={!codigo.trim() || !!advertencia || verificando || enviando || !montoValido || cargandoAnteriores}
               className="mt-3 w-full rounded-xl bg-brand py-3.5 font-semibold text-white disabled:opacity-50 active:scale-[0.99] transition-transform"
             >
               {enviando ? 'Registrando...' : esMaestro ? 'Confirmar cobro Yape' : 'Registrar cobro Yape'}
@@ -225,7 +239,7 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
             </p>
             <button
               onClick={confirmar}
-              disabled={enviando || !montoValido}
+              disabled={enviando || !montoValido || cargandoAnteriores}
               className="w-full rounded-xl bg-brand py-3.5 font-semibold text-white disabled:opacity-50 active:scale-[0.99] transition-transform"
             >
               {enviando ? 'Registrando...' : esMaestro ? 'Confirmar cobro en efectivo' : 'Registrar cobro en efectivo'}
@@ -237,7 +251,7 @@ export function ModalCobro({ cuota, prestamoId, comisionistaId, clienteId, onCer
   )
 }
 
-function ResultadoCobro({resultado,cliente,cuota,onCerrar,onCorregir}){
+function ResultadoCobro({resultado,cliente,cuota,resumenAnterior,onCerrar,onCorregir}){
   const {exito,directo,duplicado,monto,metodo,fecha}=resultado
   const titulo=exito?(directo?'Cobro realizado con éxito':'Cobro registrado con éxito'):'No se pudo registrar el pago'
   const detalle=exito?(directo?'Pago confirmado':'Pendiente de verificación del maestro'):(duplicado?'Código Yape duplicado. Revisa el comprobante.':'Revisa el estado de la cuota antes de intentar cobrar nuevamente.')
@@ -264,6 +278,7 @@ function ResultadoCobro({resultado,cliente,cuota,onCerrar,onCorregir}){
         <div className="flex flex-wrap items-center justify-between gap-1 border-t border-line pt-3 text-sm"><span className="font-semibold text-ink">Cuota {cuota.numero}</span><span className="rounded-md bg-surface px-2 py-1 font-semibold text-brand">{metodo===METODO_PAGO.YAPE?'Yape':'Efectivo'}</span></div>
         {fecha&&<p className="mt-2 text-center text-xs text-ink-soft">{fecha.toLocaleString('es-PE',{timeZone:'America/Lima',dateStyle:'short',timeStyle:'short'})}</p>}
       </div>
+      {exito&&<AvisoCuotasAnteriores numero={cuota.numero} resumen={resumenAnterior} className="mt-3"/>}
       {duplicado&&<button type="button" onClick={onCorregir} className="mt-4 w-full rounded-xl border border-line bg-surface p-3 text-sm font-bold text-brand">Corregir código</button>}
       <button type="button" autoFocus onClick={onCerrar} className="mt-3 w-full rounded-xl bg-brand p-3.5 text-sm font-extrabold text-white">{exito?'Aceptar':'Volver a la lista'}</button>
     </section>

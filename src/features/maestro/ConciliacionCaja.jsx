@@ -1,3 +1,6 @@
+import { AvisoCuotasAnteriores } from '../shared/AvisoCuotasAnteriores'
+import { resumirCuotasAnteriores } from '../../utils/cuotasAnteriores'
+import { consultarCuotasParaAviso } from '../../services/yapeValidationService'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -39,7 +42,7 @@ export default function ConciliacionCaja() {
           query(collection(db, 'recalendarizaciones'), where('estado', '==', ESTADO_SOLICITUD.PENDIENTE))
         ),
       ])
-      const cuotas = snapCuotas.docs.map((d) => ({ id: d.id, ...d.data() }))
+      const cuotas = snapCuotas.docs.map((d) => ({ ...d.data(), id: d.id, prestamoId: d.ref.parent.parent?.id || d.data().prestamoId }))
       const recalItems = snapRecal.docs.map((d) => ({ id: d.id, ...d.data() }))
 
       // Traemos nombre del comisionista y del cliente de cada cuota y
@@ -57,9 +60,17 @@ export default function ConciliacionCaja() {
         cargarNombres('clientes', clienteIds),
       ])
 
+      // Una consulta por préstamo, no por cuota. El maestro revisa el saldo actual
+      // aunque el comisionista haya registrado el pago desde una pantalla filtrada.
+      const cronogramas={}
+      const porPrestamo=new Map(cuotas.filter(c=>Number(c.numero)>1&&c.prestamoId).map(c=>[c.prestamoId,c.comisionistaId]))
+      await Promise.all([...porPrestamo].map(async ([id,propietario])=>{
+        try{cronogramas[id]=await consultarCuotasParaAviso(id,propietario)}catch{cronogramas[id]=null}
+      }))
       const conNombres = cuotas
         .map((c) => ({
           ...c,
+          resumenAnterior:resumirCuotasAnteriores(cronogramas[c.prestamoId],c.numero),
           comisionistaNombre: nombresComisionista[c.comisionistaId] || 'Comisionista',
           clienteNombre: nombresCliente[c.clienteId] || 'Cliente',
         }))
@@ -358,6 +369,7 @@ export default function ConciliacionCaja() {
                           </p>
                         )}
 
+                        <AvisoCuotasAnteriores numero={item.numero} resumen={item.resumenAnterior} etapa="verificar" className="mt-2"/>
                         {rechazando === item.id ? (
                           <div className="mt-3 space-y-2">
                             <input
