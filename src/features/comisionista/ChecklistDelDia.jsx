@@ -1,8 +1,9 @@
+import { resumirCobranzaCliente } from '../../utils/cobranzaCliente'
 import { BuscadorDestacado } from '../shared/BuscadorDestacado'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
-import { collectionGroup, query, where, getDocs, doc, getDoc } from 'firebase/firestore'
+import { collection, collectionGroup, query, where, getDocs, getDocsFromServer, doc, getDoc, getDocFromServer } from 'firebase/firestore'
 import { db } from '../../config/firebase'
 import { useAuth } from '../../context/AuthContext'
 import { useRole } from '../../hooks/useRole'
@@ -66,7 +67,13 @@ export default function ChecklistDelDia({rapida=false}) {
   const {esMaestro}=useRole()
   const navigate = useNavigate()
   const location = useLocation()
-  const [items, setItems] = useState([])
+  const clienteEnfocadoId=rapida?new URLSearchParams(location.search).get('cliente'):null
+  const rutaCobros=location.pathname+(clienteEnfocadoId?location.search:'')
+  const [clienteEnfocado,setClienteEnfocado]=useState(null)
+  const [resumenEnfocado,setResumenEnfocado]=useState(null)
+  const [itemsCargados, setItems] = useState([])
+  const items=clienteEnfocadoId?itemsCargados.filter(c=>c.clienteId===clienteEnfocadoId):itemsCargados
+  const cargaRef=useRef(0)
   const [cargando, setCargando] = useState(true)
   const [errorCarga,setErrorCarga]=useState(false)
   const [cuotaActiva, setCuotaActiva] = useState(null)
@@ -74,25 +81,27 @@ export default function ChecklistDelDia({rapida=false}) {
   function abrirCobro(cuota){if(esMaestro)setConfirmacion(cuota);else setCuotaActiva(cuota)}
   // Se conserva en la entrada del historial (no en URL ni almacenamiento permanente).
   const vista = usuarioAuth?.uid && location.state?.cobrosDia?.uid===usuarioAuth.uid ? location.state.cobrosDia : {}
-  const busqueda = vista.busqueda || ''
+  const busqueda = clienteEnfocadoId?'':vista.busqueda || ''
   const filtroMora = vista.filtroMora || 'todos'
   const expandidos = vista.expandidos || {}
   const mostrarTodos = !!vista.mostrarTodos
   function actualizarVista(cambios) {
-    navigate(location.pathname,{replace:true,state:{...location.state,cobrosDia:{...vista,...cambios,uid:usuarioAuth?.uid}}})
+    navigate({pathname:location.pathname,search:location.search},{replace:true,state:{...location.state,cobrosDia:{...vista,...cambios,uid:usuarioAuth?.uid}}})
   }
   function setBusqueda(valor){actualizarVista({busqueda:valor,expandidos:{},mostrarTodos:false})}
   function setFiltroMora(valor){actualizarVista({filtroMora:valor,mostrarTodos:false})}
-  function estaAbierto(id){return expandidos[id] ?? !!busqueda.trim()}
+  function estaAbierto(id){return expandidos[id] ?? (!!clienteEnfocadoId||!!busqueda.trim())}
   function alternarCliente(id){actualizarVista({expandidos:{...expandidos,[id]:!estaAbierto(id)}})}
 
   useEffect(() => {
     if (!usuarioAuth) return
     cargar()
+    return ()=>{cargaRef.current++}
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usuarioAuth,esMaestro,rapida])
+  }, [usuarioAuth,esMaestro,rapida,clienteEnfocadoId])
 
   async function cargar() {
+    const solicitud=++cargaRef.current
     setCargando(true)
     setErrorCarga(false)
     try {
@@ -105,14 +114,39 @@ export default function ChecklistDelDia({rapida=false}) {
       const base=collectionGroup(db,'cuotas')
       const estado=where('estado','==',ESTADO_CUOTA.PENDIENTE)
       const q=esMaestro?query(base,estado):query(base,where('comisionistaId','==',usuarioAuth.uid),estado)
-      const snap=await getDocs(q)
       const hoy=diaFinanciero(new Date())
-      const pendientes=snap.docs.map(d=>({...d.data(),id:d.id,prestamoId:d.ref.parent.parent?.id}))
+      const prestamosPorId={}
+      let pendientes
+      setClienteEnfocado(null)
+      setResumenEnfocado(null)
+      if(clienteEnfocadoId){
+        // Consultas por ID exacto: ni homónimos ni cuotas de otras carteras.
+        const clienteSnap=await getDocFromServer(doc(db,'clientes',clienteEnfocadoId))
+        if(!clienteSnap.exists()||(!esMaestro&&clienteSnap.data().comisionistaId!==usuarioAuth.uid))throw new Error('Cliente no disponible')
+        if(solicitud!==cargaRef.current)return
+        setClienteEnfocado(clienteSnap.data())
+        const snapPrestamos=await getDocsFromServer(query(collection(db,'prestamos'),where('clienteId','==',clienteEnfocadoId)))
+        const prestamos=snapPrestamos.docs.map(d=>({...d.data(),id:d.id}))
+        const aprobados=prestamos.filter(p=>solicitudEstaAprobada(p)&&!p.renovado)
+        const cronogramas={}
+        await Promise.all(aprobados.map(async p=>{
+          if(!esMaestro&&p.comisionistaId!==usuarioAuth.uid){cronogramas[p.id]={error:true};return}
+          prestamosPorId[p.id]=p
+          const baseCuotas=collection(db,'prestamos',p.id,'cuotas')
+          const snap=await getDocsFromServer(esMaestro?query(baseCuotas):query(baseCuotas,where('comisionistaId','==',usuarioAuth.uid)))
+          cronogramas[p.id]={cuotas:snap.docs.map(d=>({...d.data(),id:d.id,prestamoId:p.id}))}
+        }))
+        if(solicitud!==cargaRef.current)return
+        setResumenEnfocado(resumirCobranzaCliente(prestamos,cronogramas,hoy,{clienteId:clienteEnfocadoId,uid:usuarioAuth.uid,esMaestro}))
+        pendientes=Object.values(cronogramas).flatMap(c=>c.cuotas||[]).filter(c=>c.estado===ESTADO_CUOTA.PENDIENTE&&c.clienteId===clienteEnfocadoId)
+      }else{
+        const snap=await getDocs(q)
+        pendientes=snap.docs.map(d=>({...d.data(),id:d.id,prestamoId:d.ref.parent.parent?.id}))
+      }
       const bloqueados=new Set(pendientes.filter(c=>c.recalendarizacionPendiente).map(c=>c.prestamoId))
       const candidatas=pendientes
         .filter(c=>c.prestamoId&&c.clienteId&&saldoCuota(c)>0&&!c.recalendarizacionPendiente&&(rapida||diaFinanciero(c.fechaVencimiento)&&diaFinanciero(c.fechaVencimiento)<=hoy))
-      const prestamosPorId={}
-      await Promise.all([...new Set(candidatas.map(c=>c.prestamoId))].map(async id=>{
+      await Promise.all([...new Set(candidatas.map(c=>c.prestamoId))].filter(id=>!prestamosPorId[id]).map(async id=>{
         const s=await getDoc(doc(db,'prestamos',id))
         if(s.exists())prestamosPorId[id]=s.data()
       }))
@@ -137,12 +171,12 @@ export default function ChecklistDelDia({rapida=false}) {
           return fa - fb
         })
 
-      setItems(conNombre)
+      if(solicitud===cargaRef.current)setItems(conNombre)
     } catch (err) {
       console.error('[ChecklistDelDia]', err)
-      setErrorCarga(true)
+      if(solicitud===cargaRef.current)setErrorCarga(true)
     } finally {
-      setCargando(false)
+      if(solicitud===cargaRef.current)setCargando(false)
     }
   }
 
@@ -165,7 +199,7 @@ export default function ChecklistDelDia({rapida=false}) {
   const grupos = agruparCobros(itemsFiltrados)
   const gruposVisibles = !rapida||mostrarTodos ? grupos : grupos.slice(0,3)
 
-  const buscador = (!cargando && !errorCarga && items.length > 0 && (
+  const buscador = (!clienteEnfocadoId&&!cargando && !errorCarga && items.length > 0 && (
           <div className={rapida?"mb-2":"mb-4"}>
             <BuscadorDestacado value={busqueda} onChange={e=>setBusqueda(e.target.value)} onClear={()=>setBusqueda('')}/>
             {!!busqueda.trim()&&<p role="status" className="mt-1.5 px-1 text-xs text-ink-soft">{itemsFiltrados.length} {itemsFiltrados.length===1?'cuota encontrada':'cuotas encontradas'} · {grupos.length} {grupos.length===1?'cliente':'clientes'}</p>}
@@ -178,15 +212,17 @@ export default function ChecklistDelDia({rapida=false}) {
 
   return (
     <div className="min-h-screen bg-paper pb-28">
-      <CabeceraCompacta titulo={rapida?"Cobranza rápida":"Cobros del día"} subtitulo={rapida?undefined:hoy.toLocaleDateString('es-PE',{day:'2-digit',month:'long',year:'numeric'})} onVolver={()=>{if(window.history.state?.idx>0)navigate(-1);else navigate('/')}}/>
+      <CabeceraCompacta titulo={rapida?"Cobranza rápida":"Cobros del día"} subtitulo={rapida?clienteEnfocado?.nombre:hoy.toLocaleDateString('es-PE',{day:'2-digit',month:'long',year:'numeric'})} onVolver={()=>{if(window.history.state?.idx>0)navigate(-1);else navigate(clienteEnfocadoId?'/clientes/'+encodeURIComponent(clienteEnfocadoId):'/')}}/>
 
       <div className={rapida?"mx-auto max-w-lg px-4 py-3":"mx-auto max-w-lg px-4 py-5"}>
         {rapida&&buscador}
+        {clienteEnfocadoId&&!cargando&&!errorCarga&&resumenEnfocado&&!resumenEnfocado.listo&&items.length>0&&<p className="mb-2 rounded-lg bg-gold-soft p-2 text-xs font-bold text-gold">Saldo completo sin verificar.</p>}
+        {clienteEnfocadoId&&!cargando&&!errorCarga&&resumenEnfocado?.revision>0&&<p className="mb-2 rounded-lg bg-gold-soft p-2 text-xs font-bold text-gold">Pagos por verificar: {moneda(resumenEnfocado.revision)}</p>}
         {rapida&&!cargando&&!errorCarga&&items.length>0&&<div className="mb-3 grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-2 rounded-xl border border-line bg-surface p-2">
           <select aria-label="Filtrar cuotas por vencimiento" value={filtroMora} onChange={e=>setFiltroMora(e.target.value)} className="min-h-10 w-full min-w-0 rounded-lg border border-line bg-paper px-2 text-sm font-semibold text-ink focus-visible:outline-brand">
             {opcionesRapidas.map(([valor,label])=><option key={valor} value={valor}>{label} ({cantidades[valor]||0})</option>)}
           </select>
-          <div className="min-w-0 text-right"><p className="text-[11px] leading-tight text-ink-soft">Saldo total · {items.length} cuotas</p><p className="money break-words text-sm font-extrabold leading-tight text-brand">{moneda(totalACobrar)}</p></div>
+          <div className="min-w-0 text-right"><p className="text-[11px] leading-tight text-ink-soft">{clienteEnfocadoId?'Disponible':'Saldo total'} · {items.length} cuotas</p><p className="money break-words text-sm font-extrabold leading-tight text-brand">{moneda(totalACobrar)}</p></div>
         </div>}
         {!rapida && !cargando && !errorCarga && items.length > 0 && (
           <div className="mb-5 rounded-2xl border border-brand/30 bg-brand-soft p-4 flex items-center justify-between">
@@ -224,9 +260,7 @@ export default function ChecklistDelDia({rapida=false}) {
 
         {!cargando && !errorCarga && items.length === 0 && (
           <div className="rounded-2xl border border-dashed border-line p-8 text-center">
-            <p className="text-2xl mb-2">🎉</p>
-            <p className="text-ink font-medium">{rapida?'No hay cuotas pendientes disponibles para cobrar':'No tienes cobros pendientes por hoy'}</p>
-            <p className="text-sm text-ink-soft mt-1">Todo al dia.</p>
+            {clienteEnfocadoId?<><p className={resumenEnfocado?.sinDeuda?'text-success font-extrabold':'text-ink font-bold'}>{resumenEnfocado?.sinDeuda?'No tiene deudas pendientes':!resumenEnfocado?.listo?'No se pudo verificar el saldo completo':resumenEnfocado.revision>0?'Tiene pagos por verificar':'No hay cuotas disponibles para cobrar'}</p>{resumenEnfocado?.listo&&resumenEnfocado.saldo>0&&<p className="mt-1 text-sm text-ink-soft">Saldo pendiente: {moneda(resumenEnfocado.saldo)}</p>}</>:<><p className="text-ink font-medium">{rapida?'No hay cuotas pendientes disponibles para cobrar':'No tienes cobros pendientes por hoy'}</p></>}
           </div>
         )}
 
@@ -252,7 +286,7 @@ export default function ChecklistDelDia({rapida=false}) {
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={'h-5 w-5 shrink-0 text-brand '+(abierto?'rotate-180':'')}><path d="m6 9 6 6 6-6"/></svg>
               </button>
               {abierto&&<div className="space-y-3 border-t border-line p-3">
-                {grupo.clienteId&&<Link to={`/clientes/${grupo.clienteId}`} state={{desdeCobrosDia:true,cobrosDia:vista,rutaCobros:rapida?'/cobranza-rapida':'/checklist-dia'}} className="block text-right text-xs font-bold text-brand">Ver ficha del cliente ›</Link>}
+                {grupo.clienteId&&!clienteEnfocadoId&&<Link to={`/clientes/${grupo.clienteId}`} state={{desdeCobrosDia:true,cobrosDia:vista,rutaCobros}} className="block text-right text-xs font-bold text-brand">Ver ficha del cliente ›</Link>}
                 {grupo.prestamos.map(prestamo=><section key={prestamo.id} className="overflow-hidden rounded-xl border border-line bg-paper">
                   <header className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                     <h3 className="text-sm font-extrabold text-brand">Préstamo {prestamo.numero}</h3>
@@ -277,10 +311,10 @@ export default function ChecklistDelDia({rapida=false}) {
                     })}
                   </ul>
                   {prestamo.id&&grupo.clienteId&&<div className={`grid gap-2 border-t border-line bg-surface p-2 ${prestamo.puedeRecalendarizar?'grid-cols-2':'grid-cols-1'}`}>
-                    <Link to={`/clientes/${grupo.clienteId}?seccion=prestamos&prestamo=${encodeURIComponent(prestamo.id)}`} state={{desdeCobrosDia:true,desdePrestamoCobros:true,cobrosDia:vista,rutaCobros:rapida?'/cobranza-rapida':'/checklist-dia'}} onClick={()=>window.scrollTo(0,0)} className="flex items-center justify-center gap-1 rounded-lg border border-line bg-surface px-2 py-2.5 text-center text-xs font-bold text-brand sm:text-sm">
+                    <Link to={`/clientes/${grupo.clienteId}?seccion=prestamos&prestamo=${encodeURIComponent(prestamo.id)}`} state={{desdeCobrosDia:true,desdePrestamoCobros:true,cobrosDia:vista,rutaCobros}} onClick={()=>window.scrollTo(0,0)} className="flex items-center justify-center gap-1 rounded-lg border border-line bg-surface px-2 py-2.5 text-center text-xs font-bold text-brand sm:text-sm">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-4 w-4 shrink-0"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>Ver cronograma
                     </Link>
-                    {prestamo.puedeRecalendarizar&&<Link to={`/clientes/${grupo.clienteId}?seccion=prestamos&prestamo=${encodeURIComponent(prestamo.id)}`} state={{desdeCobrosDia:true,desdePrestamoCobros:true,accionCobros:'recalendarizar',cobrosDia:vista,rutaCobros:rapida?'/cobranza-rapida':'/checklist-dia'}} onClick={()=>window.scrollTo(0,0)} className="flex items-center justify-center rounded-lg border border-brand/20 bg-brand-soft px-2 py-2.5 text-center text-xs font-bold text-brand sm:text-sm">Recalendarizar</Link>}
+                    {prestamo.puedeRecalendarizar&&<Link to={`/clientes/${grupo.clienteId}?seccion=prestamos&prestamo=${encodeURIComponent(prestamo.id)}`} state={{desdeCobrosDia:true,desdePrestamoCobros:true,accionCobros:'recalendarizar',cobrosDia:vista,rutaCobros}} onClick={()=>window.scrollTo(0,0)} className="flex items-center justify-center rounded-lg border border-brand/20 bg-brand-soft px-2 py-2.5 text-center text-xs font-bold text-brand sm:text-sm">Recalendarizar</Link>}
                   </div>}
                 </section>)}
               </div>}

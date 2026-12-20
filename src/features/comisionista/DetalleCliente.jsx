@@ -1,3 +1,4 @@
+import { resumirCobranzaCliente } from '../../utils/cobranzaCliente'
 import { BuscadorDestacado } from '../shared/BuscadorDestacado'
 import { diaFinanciero, calcularResumenCuotas, calcularHistorialPagos } from '../../utils/historialPagos'
 export { diaFinanciero, calcularResumenCuotas } from '../../utils/historialPagos'
@@ -5,12 +6,11 @@ import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { numeroVisible, numeracionPrestamos } from '../../services/numeracionPrestamos'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
-import { doc, getDoc, getDocFromServer, getDocsFromServer, collection, query, where, onSnapshot, updateDoc } from 'firebase/firestore'
+import { doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, collection, query, where, onSnapshot, updateDoc } from 'firebase/firestore'
 import { db, storage } from '../../config/firebase'
 import { ref, list, getDownloadURL, uploadBytes } from 'firebase/storage'
 import { actualizarFotosDni } from '../../services/clientesService'
 import { comprimirImagen } from '../../utils/imageCompress'
-import { listarPrestamosPorCliente } from '../../services/prestamosService'
 import { recalcularEstadoCliente } from '../../services/clienteEstadoService'
 import { EtiquetaEstadoCliente } from '../shared/EtiquetaEstadoCliente'
 import { BotonOfrecerRenovacion } from '../shared/BotonOfrecerRenovacion'
@@ -55,10 +55,11 @@ export default function DetalleCliente() {
   function volverFicha(){const params=new URLSearchParams(location.search);params.delete('seccion');params.delete('prestamo');navigate({pathname:location.pathname,search:params.toString()?'?'+params.toString():''},{replace:true,state:location.state});window.scrollTo(0,0)}
   const prestamoSeleccionadoId=pantallaPrestamos?new URLSearchParams(location.search).get('prestamo'):null
   function abrirPrestamoIndividual(id){const params=new URLSearchParams(location.search);params.set('seccion','prestamos');params.set('prestamo',id);navigate({pathname:location.pathname,search:'?'+params.toString()},{state:{...location.state,desdeListaPrestamos:true}});window.scrollTo(0,0)}
-  function volverListaPrestamos(){if(location.state?.desdePrestamoCobros){if(window.history.state?.idx>0)navigate(-1);else navigate(location.state.rutaCobros==='/cobranza-rapida'?'/cobranza-rapida':'/checklist-dia',{replace:true,state:{cobrosDia:location.state.cobrosDia}});window.scrollTo(0,0);return}if(location.state?.desdeListaPrestamos){navigate(-1)}else{const params=new URLSearchParams(location.search);params.delete('prestamo');navigate({pathname:location.pathname,search:'?'+params.toString()},{replace:true,state:location.state})}window.scrollTo(0,0)}
+  function volverListaPrestamos(){if(location.state?.desdePrestamoCobros){if(window.history.state?.idx>0)navigate(-1);else navigate(location.state.rutaCobros==='/cobranza-rapida?cliente='+encodeURIComponent(clienteId)?location.state.rutaCobros:location.state.rutaCobros==='/cobranza-rapida'?'/cobranza-rapida':'/checklist-dia',{replace:true,state:{cobrosDia:location.state.cobrosDia}});window.scrollTo(0,0);return}if(location.state?.desdeListaPrestamos){navigate(-1)}else{const params=new URLSearchParams(location.search);params.delete('prestamo');navigate({pathname:location.pathname,search:'?'+params.toString()},{replace:true,state:location.state})}window.scrollTo(0,0)}
   const { usuarioAuth } = useAuth()
   const [cliente, setCliente] = useState(null)
   const [prestamos, setPrestamos] = useState([])
+  const [prestamosVerificados,setPrestamosVerificados]=useState(false)
   const [cargando, setCargando] = useState(true)
   const [prestamoExpandido, setPrestamoExpandido] = useState(null)
   const [cuotaActiva, setCuotaActiva] = useState(null) // { cuota, prestamoId }
@@ -81,15 +82,18 @@ export default function DetalleCliente() {
   const [avisoAccionCobros,setAvisoAccionCobros]=useState('')
 
   async function cargar() {
+    setPrestamosVerificados(false)
     try {
-      const [snapCliente, listaPrestamos] = await Promise.all([
+      const [snapCliente, snapPrestamos] = await Promise.all([
         solicitudOrigen?getDocFromServer(doc(db,'clientes',clienteId)):getDoc(doc(db, 'clientes', clienteId)),
-        solicitudOrigen?getDocsFromServer(query(collection(db,'prestamos'),where('clienteId','==',clienteId))).then(snap=>snap.docs.map(d=>({id:d.id,...d.data()}))):listarPrestamosPorCliente(clienteId),
+        (solicitudOrigen?getDocsFromServer:getDocs)(query(collection(db,'prestamos'),where('clienteId','==',clienteId))),
       ])
       if (snapCliente.exists()) {
         setCliente({ id: snapCliente.id, ...snapCliente.data() })
       }
+      const listaPrestamos=snapPrestamos.docs.map(d=>({id:d.id,...d.data()}))
       setPrestamos(listaPrestamos)
+      setPrestamosVerificados(!snapPrestamos.metadata.fromCache&&!snapPrestamos.metadata.hasPendingWrites)
       if(solicitudOrigen)return // La evaluación de la solicitud es una consulta de solo lectura.
       // Recuperar números pendientes de préstamos creados tras inicializar el contador.
       for(const p of listaPrestamos.filter(p=>!p.numeroCliente&&solicitudEstaAprobada(p)&&(esMaestro||p.comisionistaId===usuarioAuth?.uid))){try{const r=await numeracionPrestamos('asignar',{prestamoId:p.id});setPrestamos(prev=>prev.map(x=>r.asignados?.[x.id]?{...x,numeroCliente:r.asignados[x.id]}:x.id===p.id&&r.numero?{...x,numeroCliente:r.numero}:x))}catch{break}}
@@ -126,8 +130,8 @@ export default function DetalleCliente() {
     let activo=true
     const cancelar=idsPrestamos.split(',').map(id=>{
       const base=collection(db,'prestamos',id,'cuotas')
-      return onSnapshot(esMaestro?query(base):query(base,where('comisionistaId','==',usuarioAuth.uid)),{includeMetadataChanges:!!solicitudOrigen},snap=>{
-        if(activo&&(!solicitudOrigen||!snap.metadata.fromCache))setCronogramas(prev=>({...prev,[id]:{cuotas:snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.numero-b.numero)}}))
+      return onSnapshot(esMaestro?query(base):query(base,where('comisionistaId','==',usuarioAuth.uid)),{includeMetadataChanges:true},snap=>{
+        if(activo&&(!solicitudOrigen||!snap.metadata.fromCache))setCronogramas(prev=>({...prev,[id]:{fromCache:snap.metadata.fromCache||snap.metadata.hasPendingWrites,cuotas:snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.numero-b.numero)}}))
       },()=>{if(activo)setCronogramas(prev=>({...prev,[id]:{error:true}}))})
     })
     return ()=>{activo=false;cancelar.forEach(fn=>fn())}
@@ -261,7 +265,7 @@ export default function DetalleCliente() {
 
           </div>
         </section>
-        <AccesoPrestamos prestamos={prestamosActivos.filter(solicitudEstaAprobada)} total={prestamos.length} cronogramas={cronogramas} hoy={diaActual} onAbrir={abrirPrestamos}/>
+        <AccesoPrestamos prestamos={prestamos} activos={prestamosActivos.length} cronogramas={cronogramas} hoy={diaActual} onAbrir={abrirPrestamos} onCobrar={!solicitudOrigen&&(esMaestro||esPropietario)?()=>{navigate({pathname:"/cobranza-rapida",search:"?cliente="+encodeURIComponent(clienteId)});window.scrollTo(0,0)}:null} opciones={{prestamosVerificados,clienteId,uid:usuarioAuth?.uid,esMaestro}}/>
         <button type="button" onClick={abrirHistorialPagos} className="flex w-full items-center gap-3 rounded-2xl border border-brand/20 bg-surface p-4 text-left shadow-sm"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-7 w-7 shrink-0 text-brand"><path d="M3 3v18h18M7 17v-5m5 5V7m5 10V4"/></svg><span className="min-w-0 flex-1"><span className="block font-extrabold text-brand">Historial de pagos</span><span className="block text-xs text-ink-soft">Consultar comportamiento histórico</span></span><span className="text-brand">›</span></button>
         <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
           <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">Contacto</h2>
@@ -948,21 +952,25 @@ export function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
   </div>
 }
 
-function AccesoPrestamos({prestamos,total,cronogramas,hoy,onAbrir}){
-  const datos=prestamos.map(p=>calcularResumenCuotas(p,cronogramas[p.id],hoy))
-  const listo=datos.every(Boolean)
-  const suma=k=>datos.reduce((n,r)=>n+(r?.[k]||0),0)
+function AccesoPrestamos({prestamos,activos,cronogramas,hoy,onAbrir,onCobrar,opciones}){
+  const r=resumirCobranzaCliente(prestamos,cronogramas,hoy,opciones)
   return <section className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
     <div className="bg-brand p-4 text-white">
       <p className="text-xs font-bold uppercase tracking-widest text-white/80">Saldo pendiente de cobro</p>
-      <p className="money mt-1 text-2xl font-extrabold">{listo?moneda(suma('saldo')):'—'}</p>
+      <p className="money mt-1 text-2xl font-extrabold">{r.listo?moneda(r.saldo):'—'}</p>
       <div className="mt-3 grid grid-cols-2 gap-3 border-t border-white/20 pt-3">
-        <div><p className="text-xs text-white/80">Préstamos activos</p><p className="text-lg font-bold">{prestamos.length}</p></div>
-        <div><p className="text-xs text-white/80">Cuotas vencidas</p><p className="text-lg font-bold">{listo?suma('nVencidas'):'—'}</p></div>
+        <div><p className="text-xs text-white/80">Préstamos activos</p><p className="text-lg font-bold">{activos}</p></div>
+        <div><p className="text-xs text-white/80">Cuotas vencidas</p><p className="text-lg font-bold">{r.listo?r.vencidas:'—'}</p></div>
       </div>
-      {listo&&suma('revision')>0&&<p className="mt-2 text-xs text-white/90">Por verificar: {moneda(suma('revision'))}</p>}
+      {r.revision>0&&<p className="mt-2 text-xs text-white/90">Por verificar: {moneda(r.revision)}</p>}
     </div>
-    <button type="button" onClick={onAbrir} className="flex w-full items-center justify-between gap-3 p-4 text-left text-brand"><span><span className="block text-sm font-extrabold">Ver préstamos</span><span className="block text-xs text-ink-soft">{total} registrados · Cronogramas y pagos</span></span><span aria-hidden="true" className="text-xl">›</span></button>
+    <div className="px-3 pt-3">
+      {r.cobrables>0&&onCobrar?<button type="button" onClick={onCobrar} className="flex w-full items-center gap-3 rounded-xl bg-brand px-3 py-3 text-left font-bold text-white"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6 shrink-0"><path d="M20 8V5a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v11H6a3 3 0 0 1-3-3V6"/><path d="M20 12h-4a2 2 0 0 0 0 4h4"/></svg><span className="min-w-0 flex-1"><span className="block text-sm font-extrabold">Cobranza rápida</span><span className="block text-xs text-white/80">{r.cobrables} {r.cobrables===1?'cuota disponible':'cuotas disponibles'}</span></span><span aria-hidden="true">›</span></button>:null}
+      {r.sinDeuda&&<div role="status" className="flex items-center gap-2 rounded-xl border border-success/20 bg-success-soft p-3 text-success"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6 shrink-0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span className="text-sm font-extrabold">No tiene deudas pendientes</span></div>}
+      {!r.listo&&<p role="status" className="mt-2 rounded-lg bg-paper p-2 text-xs text-ink-soft">Saldo sin verificar. Revisando cronogramas.</p>}
+      {r.listo&&!r.sinDeuda&&!r.cobrables&&<p role="status" className="rounded-xl bg-gold-soft p-3 text-sm font-bold text-gold">{r.revision>0?'Tiene pagos por verificar':'Tiene saldo pendiente, sin cuotas disponibles para cobrar'}</p>}
+    </div>
+    <button type="button" onClick={onAbrir} className="flex w-full items-center justify-between gap-3 p-4 text-left text-brand"><span><span className="block text-sm font-extrabold">Ver préstamos</span><span className="block text-xs text-ink-soft">{prestamos.length} registrados · Cronogramas y pagos</span></span><span aria-hidden="true" className="text-xl">›</span></button>
   </section>
 }
 
