@@ -1,5 +1,6 @@
-import { useState, useCallback } from 'react'
-import { solicitarRecalendarizacion } from '../../services/recalendarizacionService'
+import { useState, useCallback, useRef } from 'react'
+import { solicitarRecalendarizacion, fechaRecalendarizada, DIAS_POR_TIPO_CUOTA } from '../../services/recalendarizacionService'
+import { diaFinanciero } from '../../utils/historialPagos'
 import {
   existeCodigoYape,
   CodigoYapeDuplicadoError,
@@ -14,7 +15,7 @@ import {
  * @param {string} props.clienteId
  * @param {Function} props.onCerrar     se llama al cancelar O al confirmar con exito
  */
-export function ModalRecalendarizar({ prestamo, prestamoId, comisionistaId, clienteId, onCerrar }) {
+export function ModalRecalendarizar({ prestamo, prestamoId, cuota, cuotasPendientes, comisionistaId, clienteId, onCerrar }) {
   const [metodo, setMetodo] = useState(null)
   const [codigo, setCodigo] = useState('')
   const [verificando, setVerificando] = useState(false)
@@ -22,7 +23,15 @@ export function ModalRecalendarizar({ prestamo, prestamoId, comisionistaId, clie
   const [advertencia, setAdvertencia] = useState(null)
   const [error, setError] = useState(null)
 
-  const montoInteres = prestamo.montoInteres || 0
+  const bloqueo=useRef(false)
+  const montoInteres = Number(prestamo?.montoInteres || 0)
+  const dias = DIAS_POR_TIPO_CUOTA[prestamo?.tipoCuota]
+  const fechaActual=diaFinanciero(cuota?.fechaVencimiento)
+  const nuevaFecha=fechaRecalendarizada(cuota?.fechaVencimiento,prestamo?.tipoCuota)
+  const nuevoDia=diaFinanciero(nuevaFecha)
+  const formatoDia=v=>v?v.split('-').reverse().join('/'):'Sin verificar'
+  const disponible=!!cuota?.id&&cuota?.numero!=null&&!!fechaActual&&!!nuevoDia&&Number.isFinite(montoInteres)&&montoInteres>0
+  const sigueVencida=nuevoDia&&nuevoDia<diaFinanciero(new Date())
 
   const verificarRapido = useCallback(async (val) => {
     if (val.length < 4) { setAdvertencia(null); return }
@@ -44,6 +53,8 @@ export function ModalRecalendarizar({ prestamo, prestamoId, comisionistaId, clie
   }
 
   async function confirmar() {
+    if(bloqueo.current||!disponible||!metodo||(metodo===METODO_PAGO.YAPE&&(!codigo.trim()||advertencia||verificando)))return
+    bloqueo.current=true
     setError(null)
     setEnviando(true)
     try {
@@ -53,6 +64,7 @@ export function ModalRecalendarizar({ prestamo, prestamoId, comisionistaId, clie
         comisionistaId,
         metodoPago: metodo,
         codigoYape: metodo === METODO_PAGO.YAPE ? codigo.trim() : null,
+        vistaPrevia:{cuotaId:cuota.id,nuevaFecha:nuevaFecha.getTime(),monto:montoInteres,tipoCuota:prestamo.tipoCuota},
       })
       onCerrar()
     } catch (err) {
@@ -63,32 +75,39 @@ export function ModalRecalendarizar({ prestamo, prestamoId, comisionistaId, clie
         setError(err.message || 'No se pudo registrar el pago. Intenta de nuevo.')
       }
     } finally {
+      bloqueo.current=false
       setEnviando(false)
     }
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-t-3xl bg-surface p-6 pb-10 shadow-xl">
-        <div className="flex items-start justify-between mb-5">
-          <div>
-            <p className="text-xs text-ink-soft uppercase tracking-wide">Recalendarizar (solo interes)</p>
-            <p className="money text-xl font-bold text-ink">S/ {montoInteres.toFixed(2)}</p>
-            <p className="text-sm text-ink-soft">
-              El cliente paga solo el interes — el capital no baja. Esto queda
-              pendiente de aprobacion del administrador; recien cuando lo
-              apruebe se corren las cuotas pendientes un periodo mas adelante.
-            </p>
-          </div>
-          <button onClick={onCerrar} className="text-2xl leading-none text-ink-soft px-1">×</button>
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-surface p-4 pb-6 shadow-xl sm:p-6">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-lg font-extrabold text-brand">Recalendarizar préstamo</h2>
+          <button type="button" disabled={enviando} onClick={onCerrar} aria-label="Cerrar" className="flex h-10 w-10 items-center justify-center rounded-lg text-2xl text-ink-soft disabled:opacity-50">×</button>
         </div>
+        <section className="mb-3 space-y-2 rounded-xl border border-brand/20 bg-brand-soft p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div><p className="text-xs text-brand">Interés a cobrar</p><p className="money text-xl font-extrabold text-brand">S/ {montoInteres.toFixed(2)}</p></div>
+            <span className="rounded-lg bg-surface px-3 py-2 text-sm font-extrabold text-brand">Cuota {cuota?.numero??'—'}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 border-t border-brand/20 pt-2">
+            <div><p className="text-xs text-ink-soft">Vencimiento actual</p><p className="text-sm font-bold text-ink">{formatoDia(fechaActual)}</p></div>
+            <div><p className="text-xs text-brand">Nuevo vencimiento</p><p className="text-sm font-extrabold text-brand">{formatoDia(nuevoDia)}</p></div>
+          </div>
+          {disponible&&<p className="text-xs text-brand">+{dias} días · {cuotasPendientes?cuotasPendientes+' cuota(s) pendientes se desplazan':'Se desplazan las cuotas pendientes'}</p>}
+          {sigueVencida&&<p className="rounded-lg bg-gold-soft px-2 py-1.5 text-xs font-semibold text-gold">La nueva fecha seguirá vencida.</p>}
+        </section>
+        <p className="mb-3 text-xs text-ink-soft">Solo interés; el capital no disminuye. Fechas sujetas a aprobación del maestro.</p>
+        {!disponible&&<p role="alert" className="mb-3 rounded-lg bg-danger-soft p-3 text-sm text-danger">No se pudo verificar la cuota y su nuevo vencimiento. Cierra y vuelve a intentar.</p>}
 
-        {!metodo && (
+        {disponible && !metodo && (
           <div className="space-y-3">
-            <p className="text-sm font-medium text-ink mb-1">¿Como pago el cliente?</p>
+            <p className="text-sm font-medium text-ink mb-1">¿Cómo pagó el cliente?</p>
             <button
               onClick={() => setMetodo(METODO_PAGO.YAPE)}
-              className="w-full flex items-center gap-4 rounded-2xl border-2 border-line bg-paper p-4 text-left active:border-brand transition-colors"
+              className="w-full flex items-center gap-4 rounded-2xl border-2 border-line bg-paper p-3 text-left active:border-brand transition-colors"
             >
               <span className="text-2xl">📱</span>
               <div>
@@ -98,20 +117,21 @@ export function ModalRecalendarizar({ prestamo, prestamoId, comisionistaId, clie
             </button>
             <button
               onClick={() => setMetodo(METODO_PAGO.EFECTIVO)}
-              className="w-full flex items-center gap-4 rounded-2xl border-2 border-line bg-paper p-4 text-left active:border-brand transition-colors"
+              className="w-full flex items-center gap-4 rounded-2xl border-2 border-line bg-paper p-3 text-left active:border-brand transition-colors"
             >
               <span className="text-2xl">💵</span>
               <div>
                 <p className="font-semibold text-ink">Efectivo</p>
-                <p className="text-xs text-ink-soft">Sin codigo, confirmacion directa</p>
+                <p className="text-xs text-ink-soft">Sin código de operación</p>
               </div>
             </button>
           </div>
         )}
 
-        {metodo === METODO_PAGO.YAPE && (
+        {disponible && metodo === METODO_PAGO.YAPE && (
           <div>
             <button
+              disabled={enviando}
               onClick={() => { setMetodo(null); setCodigo(''); setError(null); setAdvertencia(null) }}
               className="mb-4 text-sm text-ink-soft flex items-center gap-1"
             >
@@ -123,6 +143,7 @@ export function ModalRecalendarizar({ prestamo, prestamoId, comisionistaId, clie
             <input
               type="text"
               autoFocus
+              disabled={enviando}
               value={codigo}
               onChange={(e) => handleCodigo(e.target.value)}
               placeholder="Ingresa el codigo del comprobante"
@@ -149,9 +170,10 @@ export function ModalRecalendarizar({ prestamo, prestamoId, comisionistaId, clie
           </div>
         )}
 
-        {metodo === METODO_PAGO.EFECTIVO && (
+        {disponible && metodo === METODO_PAGO.EFECTIVO && (
           <div>
             <button
+              disabled={enviando}
               onClick={() => { setMetodo(null); setError(null) }}
               className="mb-4 text-sm text-ink-soft flex items-center gap-1"
             >

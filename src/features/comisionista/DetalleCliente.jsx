@@ -434,6 +434,8 @@ export default function DetalleCliente() {
         <ModalRecalendarizar
           prestamo={prestamos.find((p) => p.id === recalendarizacionActiva.prestamoId)}
           prestamoId={recalendarizacionActiva.prestamoId}
+          cuota={recalendarizacionActiva.cuota}
+          cuotasPendientes={cronogramas[recalendarizacionActiva.prestamoId]?.cuotas?.filter(q=>q.estado===ESTADO_CUOTA.PENDIENTE).length}
           comisionistaId={cliente.comisionistaId}
           clienteId={clienteId}
           onCerrar={() => setRecalendarizacionActiva(null)}

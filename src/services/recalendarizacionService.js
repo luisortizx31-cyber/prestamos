@@ -13,10 +13,21 @@ import { db } from '../config/firebase'
 import { ESTADO_CUOTA, ESTADO_SOLICITUD, TIPO_CUOTA } from '../models/prestamo'
 import { existeCodigoYape, CodigoYapeDuplicadoError, METODO_PAGO } from './yapeValidationService'
 
-const DIAS_POR_TIPO_CUOTA = {
+export const DIAS_POR_TIPO_CUOTA = {
   [TIPO_CUOTA.SEMANAL]: 7,
   [TIPO_CUOTA.QUINCENAL]: 15,
   [TIPO_CUOTA.MENSUAL]: 30,
+}
+
+// Se comparte entre la vista previa y la aprobación. Lima no usa horario de verano.
+export function fechaRecalendarizada(fecha, tipoCuota) {
+  const dias = DIAS_POR_TIPO_CUOTA[tipoCuota]
+  if (!fecha || !dias) return null
+  const base = fecha?.toDate ? fecha.toDate() : new Date(typeof fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha + 'T00:00:00-05:00' : fecha)
+  if (!Number.isFinite(base.getTime())) return null
+  const nueva = new Date(base)
+  nueva.setUTCDate(nueva.getUTCDate() + dias)
+  return nueva
 }
 
 /**
@@ -47,6 +58,7 @@ export async function solicitarRecalendarizacion({
   comisionistaId,
   metodoPago,
   codigoYape,
+  vistaPrevia,
 }) {
   const prestamoRef = doc(db, 'prestamos', prestamoId)
   const prestamoSnap = await getDoc(prestamoRef)
@@ -88,7 +100,15 @@ export async function solicitarRecalendarizacion({
   }
   const cuotaActual = cuotasSnap.docs.sort((a, b) => a.data().numero - b.data().numero)[0]
 
-  if (cuotaActual.data().recalendarizacionPendiente) {
+  // No registrar una solicitud para una cuota o fecha distinta de la mostrada.
+  const datosCuota = cuotaActual.data()
+  const nuevaFecha = fechaRecalendarizada(datosCuota.fechaVencimiento, prestamo.tipoCuota)
+  if (!nuevaFecha) throw new Error('No se pudo verificar el nuevo vencimiento de la cuota.')
+  if (vistaPrevia && (vistaPrevia.cuotaId !== cuotaActual.id || vistaPrevia.nuevaFecha !== nuevaFecha.getTime() || vistaPrevia.monto !== Number(montoInteres) || vistaPrevia.tipoCuota !== prestamo.tipoCuota)) {
+    throw new Error('La cuota o sus condiciones cambiaron. Cierra esta ventana y vuelve a abrir la recalendarización.')
+  }
+
+  if (cuotasSnap.docs.some(d => d.data().recalendarizacionPendiente)) {
     throw new Error('Ya hay una recalendarizacion de este prestamo esperando aprobacion.')
   }
 
@@ -160,11 +180,8 @@ export async function aprobarRecalendarizacion(recalId) {
 
   cuotasSnap.docs.forEach((cuotaDoc) => {
     const datos = cuotaDoc.data()
-    const fechaBase = datos.fechaVencimiento?.toDate
-      ? datos.fechaVencimiento.toDate()
-      : new Date(datos.fechaVencimiento)
-    const nuevaFecha = new Date(fechaBase)
-    nuevaFecha.setDate(nuevaFecha.getDate() + diasDesplazar)
+    const nuevaFecha = fechaRecalendarizada(datos.fechaVencimiento, prestamo.tipoCuota)
+    if (!nuevaFecha) throw new Error('Hay una cuota con fecha de vencimiento no válida.')
     batch.update(cuotaDoc.ref, { fechaVencimiento: nuevaFecha, ...(!datos.fechaVencimientoOriginal&&!prestamo.vecesRecalendarizado?{fechaVencimientoOriginal:datos.fechaVencimiento}:{}) })
   })
 
