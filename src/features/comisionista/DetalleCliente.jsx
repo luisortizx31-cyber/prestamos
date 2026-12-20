@@ -1,3 +1,4 @@
+import { detalleRenovacion, importeRegistrado } from '../../utils/detalleRenovacion'
 import { resumirCobranzaCliente } from '../../utils/cobranzaCliente'
 import { BuscadorDestacado } from '../shared/BuscadorDestacado'
 import { diaFinanciero, calcularResumenCuotas, calcularHistorialPagos } from '../../utils/historialPagos'
@@ -54,7 +55,7 @@ export default function DetalleCliente() {
   function abrirPrestamos(){const params=new URLSearchParams(location.search);params.set('seccion','prestamos');navigate({pathname:location.pathname,search:'?'+params.toString()},{state:location.state});window.scrollTo(0,0)}
   function volverFicha(){const params=new URLSearchParams(location.search);params.delete('seccion');params.delete('prestamo');navigate({pathname:location.pathname,search:params.toString()?'?'+params.toString():''},{replace:true,state:location.state});window.scrollTo(0,0)}
   const prestamoSeleccionadoId=pantallaPrestamos?new URLSearchParams(location.search).get('prestamo'):null
-  function abrirPrestamoIndividual(id){const params=new URLSearchParams(location.search);params.set('seccion','prestamos');params.set('prestamo',id);navigate({pathname:location.pathname,search:'?'+params.toString()},{state:{...location.state,desdeListaPrestamos:true}});window.scrollTo(0,0)}
+  function abrirPrestamoIndividual(id,desdeVinculado=false){const params=new URLSearchParams(location.search);params.set('seccion','prestamos');params.set('prestamo',id);navigate({pathname:location.pathname,search:'?'+params.toString()},{state:{...location.state,desdeListaPrestamos:true,desdePrestamoVinculado:desdeVinculado}});window.scrollTo(0,0)}
   function volverListaPrestamos(){if(location.state?.desdePrestamoCobros){if(window.history.state?.idx>0)navigate(-1);else navigate(location.state.rutaCobros==='/cobranza-rapida?cliente='+encodeURIComponent(clienteId)?location.state.rutaCobros:location.state.rutaCobros==='/cobranza-rapida'?'/cobranza-rapida':'/checklist-dia',{replace:true,state:{cobrosDia:location.state.cobrosDia}});window.scrollTo(0,0);return}if(location.state?.desdeListaPrestamos){navigate(-1)}else{const params=new URLSearchParams(location.search);params.delete('prestamo');navigate({pathname:location.pathname,search:'?'+params.toString()},{replace:true,state:location.state})}window.scrollTo(0,0)}
   const { usuarioAuth } = useAuth()
   const [cliente, setCliente] = useState(null)
@@ -235,7 +236,7 @@ export default function DetalleCliente() {
 
   return (
     <div className="min-h-screen bg-paper pb-28">
-      <CabeceraCompacta titulo={prestamoSeleccionadoId?'Préstamo':pantallaPrestamos?'Préstamos':pantallaHistorial?(solicitudOrigen?'Evaluar cliente':'Historial de pagos'):'Cliente'} etiquetaVolver={prestamoSeleccionadoId?(location.state?.desdePrestamoCobros?'Volver a cobranza':'Volver a préstamos'):solicitudOrigen?'Volver a solicitudes':(pantallaPrestamos||pantallaHistorial)?'Volver a la ficha':'Volver a clientes'} onVolver={() => {
+      <CabeceraCompacta titulo={prestamoSeleccionadoId?'Préstamo':pantallaPrestamos?'Préstamos':pantallaHistorial?(solicitudOrigen?'Evaluar cliente':'Historial de pagos'):'Cliente'} etiquetaVolver={prestamoSeleccionadoId?(location.state?.desdePrestamoVinculado?'Volver al préstamo':location.state?.desdePrestamoCobros?'Volver a cobranza':'Volver a préstamos'):solicitudOrigen?'Volver a solicitudes':(pantallaPrestamos||pantallaHistorial)?'Volver a la ficha':'Volver a clientes'} onVolver={() => {
           if(prestamoSeleccionadoId){volverListaPrestamos();return}
           if(solicitudOrigen){volverSolicitud();return}
           if(pantallaPrestamos||pantallaHistorial){volverFicha();return}
@@ -338,7 +339,7 @@ export default function DetalleCliente() {
         {vistaActual==='activos'&&<div className="flex justify-between"><h3 className="text-sm font-bold">Préstamos vigentes</h3><span className="text-xs text-ink-soft">Vencidos primero</span></div>}
         {prestamosVisibles.length===0&&<p className="rounded-xl border border-dashed border-line p-4 text-center text-sm text-ink-soft">{vistaActual==='historial'?'No hay préstamos que coincidan.':vistaActual==='pendientes'?'No hay solicitudes por aprobar.':'No hay préstamos activos.'}</p>}
         <ul className="space-y-3">
-          {(vistaActual==='historial'&&!historialDesplegado?prestamosVisibles.slice(0,1):prestamosVisibles).map(p=><li key={p.id}><button type="button" onClick={()=>abrirPrestamoIndividual(p.id)} className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-4 text-left shadow-sm active:bg-paper"><span className="text-lg font-extrabold text-brand">Préstamo N.º {numeroVisible(p)}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0 text-brand"><path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round"/></svg></button></li>)}
+          {(vistaActual==='historial'&&!historialDesplegado?prestamosVisibles.slice(0,1):prestamosVisibles).map(p=><li key={p.id}><button type="button" onClick={()=>abrirPrestamoIndividual(p.id)} className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-4 text-left shadow-sm active:bg-paper"><span className="min-w-0"><span className="block text-lg font-extrabold text-brand">Préstamo {numeroVisible(p)}</span>{(p.renovado||p.prestamoOrigenId)&&<span className="block text-xs font-semibold text-ink-soft">{p.renovado?'Renovado · historial':'Procede de renovación'}</span>}</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0 text-brand"><path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round"/></svg></button></li>)}
         </ul>
         {vistaActual==='historial'&&prestamosVisibles.length>1&&<button type="button" aria-expanded={historialDesplegado} onClick={()=>{setHistorialDesplegado(v=>!v);setPrestamoExpandido(null)}} className="flex w-full items-center justify-center gap-2 rounded-xl border border-brand/30 bg-brand-soft p-3 text-sm font-bold text-brand">{historialDesplegado?'Mostrar solo el último préstamo ↑':'Ver '+(prestamosVisibles.length-1)+' préstamos más ↓'}</button>}
         </section>
@@ -346,7 +347,7 @@ export default function DetalleCliente() {
         {pantallaPrestamos&&prestamoSeleccionadoId&&<section className="space-y-3"><header className="rounded-xl bg-brand p-4 text-white"><p className="text-xs uppercase tracking-wider text-white/80">Detalle del préstamo</p><h1 className="text-lg font-extrabold break-words">{cliente.nombre}</h1></header>{prestamoSeleccionado?<ul className="space-y-3">          {[prestamoSeleccionado].map(p => {
             const pagadas = p.cuotasPagadas || 0
             const total = p.totalCuotas || 0
-            const progreso = total > 0 ? Math.round((pagadas / total) * 100) : 0
+            const infoRenovacion=detalleRenovacion(p,prestamos,cronogramas[p.id])
             const expandido = true
             // Cada tarjeta alterna de color para que se note donde termina
             // un prestamo y empieza el siguiente (antes todos eran blancos
@@ -366,7 +367,7 @@ export default function DetalleCliente() {
                   } bg-surface`}
                 >
                   {/* Header del préstamo: toca para expandir/colapsar */}
-                  <div className="p-4"><CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={diaActual} expandido={true}/></div>
+                  <div className="p-4"><CabeceraFinanciera prestamo={p} prestamos={prestamos} datos={cronogramas[p.id]} hoy={diaActual} expandido={true} onAbrirVinculado={id=>abrirPrestamoIndividual(id,true)}/></div>
 
                   <div className="space-y-3 px-4 pb-4">
                     {(() => {const datos=cronogramas[p.id];const primera=datos?.cuotas?.find(q=>q.estado===ESTADO_CUOTA.PENDIENTE);const permitido=primera&&!datos?.error&&!datos.cuotas.some(q=>q.recalendarizacionPendiente)&&[TIPO_CUOTA.SEMANAL,TIPO_CUOTA.QUINCENAL,TIPO_CUOTA.MENSUAL].includes(p.tipoCuota)&&Number(p.montoInteres)>0&&p.comisionistaId===cliente.comisionistaId&&(esPropietario||esMaestro)&&!p.renovado&&solicitudEstaAprobada(p);return permitido?<><h3 className="text-sm font-extrabold text-ink">Gestionar préstamo</h3><button type="button" onClick={()=>handleAccionCuota('recalendarizar',primera,p.id)} className="flex w-full items-center gap-3 rounded-xl bg-brand p-4 text-left text-white shadow-sm"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-7 w-7 shrink-0"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v4l3 1" strokeLinecap="round"/></svg><span className="min-w-0 flex-1"><span className="block text-base font-extrabold">Recalendarizar préstamo</span><span className="block text-xs text-white/80">Pago de interés: {moneda(Number(p.montoInteres||0))}</span></span><span aria-hidden="true">›</span></button></>:null})()}
@@ -390,18 +391,13 @@ export default function DetalleCliente() {
                     </div>
                   )}
                   </div>
-                  <h3 className="border-t border-line px-4 pt-4 text-base font-extrabold uppercase text-brand">Cronograma de pagos</h3>
-                  {expandido && (
-                    <CuotasInline
-                      prestamo={p}
-                      datos={cronogramas[p.id]}
-                      hoy={diaActual}
-                      comisionistaId={usuarioAuth?.uid}
-                      esMaestro={esMaestro}
-                      esPropietario={esPropietario}
-                      onCobrar={(cuota) => handleAccionCuota('cobrar', cuota, p.id)}
-                    />
-                  )}
+                  {p.renovado?<details key={p.id} className="border-t border-line">
+                    <summary className="cursor-pointer px-4 py-3 text-sm font-extrabold text-brand">Ver cronograma histórico</summary>
+                    <CuotasInline prestamo={p} datos={cronogramas[p.id]} hoy={diaActual} esMaestro={esMaestro} esPropietario={esPropietario} renovacionConfirmada={infoRenovacion.confirmada} trasladoVerificado={infoRenovacion.numeroTrasladadas!==null} onCobrar={()=>{}}/>
+                  </details>:<>
+                    <h3 className="border-t border-line px-4 pt-4 text-base font-extrabold uppercase text-brand">Cronograma de pagos</h3>
+                    <CuotasInline prestamo={p} datos={cronogramas[p.id]} hoy={diaActual} esMaestro={esMaestro} esPropietario={esPropietario} onCobrar={cuota=>handleAccionCuota('cobrar',cuota,p.id)}/>
+                  </>}
 
 
                 </div>
@@ -489,7 +485,7 @@ export default function DetalleCliente() {
 }
 
 // Cuotas en tiempo real dentro de la tarjeta del préstamo
-function CuotasInline({ prestamo, datos, hoy, esMaestro, esPropietario, onCobrar }) {
+function CuotasInline({ prestamo, datos, hoy, esMaestro, esPropietario, onCobrar, renovacionConfirmada=false, trasladoVerificado=false }) {
   const cuotas=datos?.cuotas||[]
   const cargando=!datos
   const error=datos?.error?'No se pudieron cargar las cuotas.':null
@@ -530,7 +526,7 @@ function CuotasInline({ prestamo, datos, hoy, esMaestro, esPropietario, onCobrar
       {prestamo.renovado && (
         <div className="mx-4 mt-3 rounded-xl border border-line bg-paper px-3 py-2">
           <p className="text-xs font-semibold text-ink-soft">
-            ⭐ Prestamo renovado — las cuotas pendientes se fusionaron en el prestamo nuevo.
+            {renovacionConfirmada?'Cronograma histórico. No se cobran cuotas desde este préstamo.':'Renovación sin confirmar. Revisar el préstamo vinculado.'}
           </p>
         </div>
       )}
@@ -554,8 +550,8 @@ function CuotasInline({ prestamo, datos, hoy, esMaestro, esPropietario, onCobrar
           // (ver clienteEstadoService.js y ModalCobro.jsx).
           const tieneAbono = esPendiente && cuota.montoPagado > 0
           const fechaDia=diaFinanciero(cuota.fechaVencimiento)
-          const vencida = esPendiente && fechaDia && fechaDia < hoy
-          const venceHoy = esPendiente && fechaDia === hoy
+          const vencida = !prestamo.renovado && esPendiente && fechaDia && fechaDia < hoy
+          const venceHoy = !prestamo.renovado && esPendiente && fechaDia === hoy
           // Mientras esta "por_verificar", lo que corresponde mostrar es
           // el abono que efectivamente se registro ahora (puede ser
           // parcial), no el monto completo de la cuota.
@@ -608,6 +604,7 @@ function CuotasInline({ prestamo, datos, hoy, esMaestro, esPropietario, onCobrar
                   >
                     Cuota {cuota.numero} · {formatFecha(fechaVenc)}
                     {pagada && <span className="ml-1 font-bold">· PAGADA</span>}
+                    {prestamo.renovado&&esPendiente&&<span className="ml-1 font-bold text-ink-soft">· {trasladoVerificado?"TRASLADADA":"HISTÓRICA"}</span>}
                     {venceHoy && <span className="ml-1 font-bold text-gold">· VENCE HOY</span>}
                     {vencida && <span className="ml-1 font-bold">· VENCIDA</span>}
                     {porVerificar && <span className="ml-1">· EN REVISION</span>}
@@ -897,7 +894,8 @@ function ResumenFinanciero({prestamos,cronogramas,hoy}){
     {listo&&total('nVencidas')>0&&<div className="rounded-xl border border-danger/30 bg-danger-soft p-3 text-danger"><p className="text-xs font-bold">⚠ Cuotas vencidas · {total('nVencidas')}</p><p className="money text-xl font-extrabold">{moneda(total('vencido'))}</p></div>}
   </div>
 }
-export function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
+export function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido,onAbrirVinculado}){
+  const info=detalleRenovacion(p,prestamos||[],datos)
   const r=calcularResumenCuotas(p,datos,hoy)
   const aprobado=solicitudEstaAprobada(p)
   const cancelado=p.totalCuotas>0&&(r?r.pagadas:p.cuotasPagadas)>=p.totalCuotas
@@ -909,13 +907,38 @@ export function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
   const vigente=aprobado&&!p.renovado
   const capital=Number(p.montoPrestado||0)
   const campo=(label,valor)=><div className="min-w-0"><p className="text-xs text-ink-soft">{label}</p><p className="mt-1 text-sm font-bold tabular-nums text-ink">{valor}</p></div>
+  const importe=v=>importeRegistrado(v)===null?'No registrado':moneda(Number(v))
+  const enlaceVinculado=(q,label)=>q&&onAbrirVinculado?<button type="button" onClick={()=>onAbrirVinculado(q.id)} className="mt-2 flex w-full items-center justify-between gap-2 rounded-xl bg-brand px-3 py-3 text-left text-sm font-bold text-white"><span>{label} {numeroVisible(q)}</span><span aria-hidden="true">›</span></button>:q?<p className="mt-2 text-xs font-bold text-brand">{label} {numeroVisible(q)}</p>:null
+  if(p.renovado){
+    const encabezado=info.confirmada?'Cerrado por renovación':info.estado==='pendiente'?'Renovación por aprobar':info.estado==='rechazada'?'Renovación rechazada':'Renovación sin verificar'
+    return <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-lg font-extrabold text-brand">Préstamo {numeroVisible(p)}</span><span className="rounded-full bg-paper px-3 py-1 text-xs font-bold text-ink-soft">Historial</span></div>
+      <div className="rounded-xl border border-gold/20 bg-gold-soft p-3 text-gold">
+        <p className="text-sm font-extrabold uppercase">{encabezado}</p>
+        <p className="mt-1 text-xs">{info.confirmada?'La deuda pendiente fue incorporada al préstamo '+numeroVisible(info.destino)+'. No es un crédito activo adicional.':'El préstamo está marcado como renovado, pero falta verificar el crédito que lo reemplaza.'}</p>
+        {p.renovadoEn&&<p className="mt-1 text-xs">Fecha de renovación: {fechaCorta(p.renovadoEn)}</p>}
+      </div>
+      <div className="grid grid-cols-2 gap-2 rounded-xl bg-paper p-3">
+        {campo('Capital original',importe(p.montoPrestado))}
+        {campo('Cuotas pagadas',info.pagadas===null?'Sin verificar':info.pagadas+' de '+total)}
+        {campo('Saldo trasladado',info.confirmada?importe(info.saldoTrasladado):'Sin confirmar')}
+        {campo(info.numeroTrasladadas!==null?'Cuotas trasladadas':'Cuotas pendientes históricas',info.numeroTrasladadas??info.pendientesHistoricas??'Sin verificar')}
+      </div>
+      {info.confirmada?<div className="flex items-center justify-between gap-2 rounded-xl bg-success-soft p-3 text-success"><span className="text-sm font-bold">Deuda activa en este préstamo</span><span className="money shrink-0 text-lg font-extrabold">{moneda(0)}</span></div>:<p role="status" className="rounded-lg bg-gold-soft p-2 text-xs text-gold">No se puede confirmar que la deuda haya sido trasladada.</p>}
+      {r?.revision>0&&<p className="rounded-lg bg-gold-soft p-2 text-xs font-bold text-gold">Cobros anteriores por verificar: {moneda(r.revision)}</p>}
+      {enlaceVinculado(info.destino,info.confirmada&&!info.destino.renovado?'Ver préstamo de renovación':'Ver préstamo vinculado')}
+      {info.origen&&enlaceVinculado(info.origen,'Ver préstamo de origen')}
+      <details className="rounded-xl border border-line p-3"><summary className="cursor-pointer text-sm font-bold text-brand">Ver condiciones originales</summary><div className="mt-3 grid grid-cols-2 gap-2">{campo('Interés original',importe(p.montoInteres))}{campo('Seguro original',importe(p.montoSeguro))}{campo('Fecha de inicio',fechaCorta(p.fechaInicio))}{campo('Total original',importeRegistrado(p.montoTotalAPagar)!==null?moneda(Number(p.montoTotalAPagar)+Number(p.montoSeguro||0)):'No registrado')}</div></details>
+    </div>
+  }
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="inline-flex flex-wrap items-baseline gap-x-2 rounded-lg border border-brand/20 bg-brand-soft px-3 py-2 text-brand"><span className="text-[11px] font-bold uppercase tracking-wide">Préstamo</span><span className="money text-xl font-extrabold">{numeroVisible(p)}</span></div>
       <span className={'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold '+estilo}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current"/>{estado}</span>
     </div>
+    {p.prestamoOrigenId&&<div className="rounded-xl border border-brand/20 bg-brand-soft p-3"><p className="text-sm font-extrabold text-brand">Préstamo por renovación {info.origen?'de '+numeroVisible(info.origen):''}</p>{info.origen?enlaceVinculado(info.origen,'Ver préstamo de origen'):<p className="mt-1 text-xs text-ink-soft">Préstamo de origen no disponible.</p>}</div>}
     <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
-      <div><p className="text-xs font-semibold text-ink-soft">Capital del préstamo</p><p className="money mt-1 text-2xl font-extrabold text-ink">{moneda(capital)}</p></div>
+      <div><p className="text-xs font-semibold text-ink-soft">{p.prestamoOrigenId?"Nuevo capital consolidado":"Capital del préstamo"}</p><p className="money mt-1 text-2xl font-extrabold text-ink">{moneda(capital)}</p></div>
       <div className="text-xs text-ink-soft"><p className="font-semibold text-ink">{TIPO_CUOTA_LABELS[p.tipoCuota]||'Frecuencia no registrada'} · {total} cuotas</p><p className="mt-1">Inicio: {fechaCorta(p.fechaInicio)}</p><p>Interés pactado: {p.tasaInteres??'—'}%</p></div>
     </div>
     {vigente&&<>
@@ -941,14 +964,13 @@ export function CabeceraFinanciera({prestamo:p,prestamos,datos,hoy,expandido}){
       <div role="progressbar" aria-label="Cuotas pagadas" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progreso} className="h-2.5 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand" style={{width:progreso+'%'}}/></div>
     </div>
     <div className="rounded-xl border border-line bg-paper p-3">
-      <p className="mb-2 text-xs font-bold text-ink">Desglose del préstamo</p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">{campo('Capital',moneda(capital))}{campo('Interés',p.montoInteres!=null?moneda(Number(p.montoInteres)):'—')}{campo('Seguro',moneda(Number(p.montoSeguro||0)))}</div>
+      <p className="mb-2 text-xs font-bold text-ink">{p.prestamoOrigenId?"Desglose de la renovación":"Desglose del préstamo"}</p>
+      {p.prestamoOrigenId&&<div className="mb-3 grid grid-cols-2 gap-2 border-b border-line pb-3">{campo("Deuda anterior incorporada",importe(info.deudaAnterior))}{campo("Dinero nuevo entregado",importe(info.dineroNuevo))}</div>}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">{campo(p.prestamoOrigenId?'Nuevo capital':'Capital',moneda(capital))}{campo('Interés',p.montoInteres!=null?moneda(Number(p.montoInteres)):'—')}{campo('Seguro',moneda(Number(p.montoSeguro||0)))}</div>
       {p.montoTotalAPagar!=null&&<div className="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-line pt-2"><span className="text-xs font-semibold text-ink-soft">Total pactado</span><span className="money text-base font-extrabold text-ink">{moneda(Number(p.montoTotalAPagar)+Number(p.montoSeguro||0))}</span></div>}
     </div>
     {cancelado&&p.fechaCompletado&&<p className="text-xs text-success">Cancelado: {fechaCorta(p.fechaCompletado)}</p>}
     {p.estadoSolicitud===ESTADO_SOLICITUD.RECHAZADO&&p.motivoRechazoCredito&&<p className="rounded-lg bg-danger-soft p-2 text-xs text-danger">Motivo: {p.motivoRechazoCredito}</p>}
-    {p.renovado&&p.prestamoRenovacionId&&<p className="text-xs text-ink-soft">Renovado en préstamo {numeroVisible(prestamos.find(x=>x.id===p.prestamoRenovacionId))}</p>}
-    {p.prestamoOrigenId&&<p className="text-xs text-ink-soft">Renovación de {numeroVisible(prestamos.find(x=>x.id===p.prestamoOrigenId))}</p>}
   </div>
 }
 
