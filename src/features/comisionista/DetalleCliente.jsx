@@ -132,7 +132,7 @@ export default function DetalleCliente() {
     const cancelar=idsPrestamos.split(',').map(id=>{
       const base=collection(db,'prestamos',id,'cuotas')
       return onSnapshot(esMaestro?query(base):query(base,where('comisionistaId','==',usuarioAuth.uid)),{includeMetadataChanges:true},snap=>{
-        if(activo&&(!solicitudOrigen||!snap.metadata.fromCache))setCronogramas(prev=>({...prev,[id]:{fromCache:snap.metadata.fromCache||snap.metadata.hasPendingWrites,cuotas:snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.numero-b.numero)}}))
+        if(activo&&(!solicitudOrigen||!snap.metadata.fromCache))setCronogramas(prev=>({...prev,[id]:{rutaConfirmada:true,fromCache:snap.metadata.fromCache||snap.metadata.hasPendingWrites,cuotas:snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.numero-b.numero)}}))
       },()=>{if(activo)setCronogramas(prev=>({...prev,[id]:{error:true}}))})
     })
     return ()=>{activo=false;cancelar.forEach(fn=>fn())}
@@ -804,8 +804,45 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
       </div>
     </div>}
     {paraRecortar&&<EditorFotosDocumento archivos={[paraRecortar]} onListo={fotos=>{setArchivo(fotos[0]);setSeleccion(null);setAviso('');setParaRecortar(null)}} onCancelar={()=>setParaRecortar(null)}/>}
-    {ver && <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-black/90 p-4" role="dialog" aria-label={ver.nombre}><button type="button" onClick={()=>setVer(null)} className="self-end rounded-lg bg-white px-4 py-2 text-sm text-black">Cerrar ✕</button><img src={ver.url} alt={ver.nombre} className="max-h-[80vh] max-w-full object-contain"/></div>}
+    {ver && <VisorDocumento key={ver.url} documento={ver} onCerrar={()=>setVer(null)}/>} 
   </section>
+}
+
+
+// Descarga local del documento ya visible para el usuario autenticado.
+// No se crea otra copia en Firebase ni se comparte el enlace con terceros.
+function VisorDocumento({documento,onCerrar}){
+  const [estado,setEstado]=useState('listo')
+  async function descargar(){
+    if(estado==='descargando')return
+    setEstado('descargando')
+    try{
+      const response=await fetch(documento.url,{cache:'no-store',credentials:'omit'})
+      if(!response.ok)throw new Error('No disponible')
+      const blob=await response.blob()
+      const extensiones={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif'}
+      const ext=extensiones[blob.type.toLowerCase()]
+      if(!ext||!blob.size)throw new Error('Imagen no disponible')
+      const base=documento.nombre.replace(/\.[a-z0-9]+$/i,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,90)||'Documento'
+      const url=URL.createObjectURL(blob)
+      const enlace=window.document.createElement('a')
+      enlace.href=url;enlace.download=base+'.'+ext
+      window.document.body.appendChild(enlace)
+      enlace.click()
+      enlace.remove()
+      setTimeout(()=>URL.revokeObjectURL(url),60000)
+      setEstado('solicitada')
+    }catch{setEstado('error')}
+  }
+  return <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 overflow-y-auto bg-black/90 p-4" role="dialog" aria-modal="true" aria-label={documento.nombre}>
+    <div className="flex w-full max-w-3xl flex-wrap items-center justify-between gap-2 text-white"><span className="min-w-0 break-words text-sm font-bold">{documento.nombre}</span><button type="button" onClick={onCerrar} className="rounded-lg bg-white px-4 py-2 text-sm text-black">Cerrar ✕</button></div>
+    <img src={documento.url} alt={documento.nombre} className="max-h-[65dvh] max-w-full object-contain"/>
+    <div className="w-full max-w-sm space-y-2">
+      <button type="button" onClick={descargar} disabled={estado==='descargando'} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-3 py-3 font-bold text-white disabled:opacity-60"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" strokeLinecap="round" strokeLinejoin="round"/></svg>{estado==='descargando'?'Preparando descarga…':'Guardar imagen'}</button>
+      {estado==='solicitada'&&<p role="status" className="text-center text-xs text-white">Descarga solicitada. Revisa Descargas de tu dispositivo.</p>}
+      {estado==='error'&&<div role="alert" className="space-y-2 rounded-lg bg-white p-3 text-sm text-black"><p>No se pudo descargar directamente. Abre la imagen y guárdala manteniéndola presionada en el celular o con clic derecho en la PC.</p><a href={documento.url} target="_blank" rel="noopener noreferrer" className="block rounded-lg bg-brand px-3 py-2 text-center font-bold text-white">Abrir imagen</a></div>}
+    </div>
+  </div>
 }
 
 
@@ -989,7 +1026,7 @@ function AccesoPrestamos({prestamos,activos,cronogramas,hoy,onAbrir,onCobrar,opc
     <div className="px-3 pt-3">
       {r.cobrables>0&&onCobrar?<button type="button" onClick={onCobrar} className="flex w-full items-center gap-3 rounded-xl bg-brand px-3 py-3 text-left font-bold text-white"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6 shrink-0"><path d="M20 8V5a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v11H6a3 3 0 0 1-3-3V6"/><path d="M20 12h-4a2 2 0 0 0 0 4h4"/></svg><span className="min-w-0 flex-1"><span className="block text-sm font-extrabold">Cobranza rápida</span><span className="block text-xs text-white/80">{r.cobrables} {r.cobrables===1?'cuota disponible':'cuotas disponibles'}</span></span><span aria-hidden="true">›</span></button>:null}
       {r.sinDeuda&&<div role="status" className="flex items-center gap-2 rounded-xl border border-success/20 bg-success-soft p-3 text-success"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6 shrink-0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span className="text-sm font-extrabold">No tiene deudas pendientes</span></div>}
-      {!r.listo&&<p role="status" className="mt-2 rounded-lg bg-paper p-2 text-xs text-ink-soft">Saldo sin verificar. Revisando cronogramas.</p>}
+      {!r.listo&&<details className="mt-2 rounded-lg bg-paper p-2 text-xs text-ink-soft"><summary className="cursor-pointer font-semibold">Saldo pendiente de confirmar · Ver motivo</summary><ul className="mt-2 space-y-1">{r.incidencias.map((inc,i)=><li key={inc.prestamoId||i}>{inc.prestamoId?numeroVisible({numeroCliente:inc.numeroCliente})+' · ':''}{inc.motivo}</li>)}</ul></details>}
       {r.listo&&!r.sinDeuda&&!r.cobrables&&<p role="status" className="rounded-xl bg-gold-soft p-3 text-sm font-bold text-gold">{r.revision>0?'Tiene pagos por verificar':'Tiene saldo pendiente, sin cuotas disponibles para cobrar'}</p>}
     </div>
     <button type="button" onClick={onAbrir} className="flex w-full items-center justify-between gap-3 p-4 text-left text-brand"><span><span className="block text-sm font-extrabold">Ver préstamos</span><span className="block text-xs text-ink-soft">{prestamos.length} registrados · Cronogramas y pagos</span></span><span aria-hidden="true" className="text-xl">›</span></button>

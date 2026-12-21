@@ -1,4 +1,4 @@
-import { resumirCobranzaCliente } from '../../utils/cobranzaCliente'
+import { resumirCobranzaCliente, motivoSaldoNoVerificado } from '../../utils/cobranzaCliente'
 import { BuscadorDestacado } from '../shared/BuscadorDestacado'
 import { CabeceraCompacta } from '../shared/CabeceraCompacta'
 import { useEffect, useRef, useState } from 'react'
@@ -28,6 +28,9 @@ function coincideBusqueda(cuota, busqueda) {
 }
 
 const saldoCuota = c => Math.max(Number(c.monto || 0) - Number(c.montoPagado || 0), 0)
+async function reintentarConsulta(consultar){
+  try{return await consultar()}catch{await new Promise(r=>setTimeout(r,500));return consultar()}
+}
 const moneda = n => new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n)
 
 function agruparCobros(cuotas) {
@@ -116,29 +119,41 @@ export default function ChecklistDelDia({rapida=false}) {
       const q=esMaestro?query(base,estado):query(base,where('comisionistaId','==',usuarioAuth.uid),estado)
       const hoy=diaFinanciero(new Date())
       const prestamosPorId={}
-      let pendientes
+      let pendientes, clienteConfirmado
       setClienteEnfocado(null)
       setResumenEnfocado(null)
       if(clienteEnfocadoId){
         // Consultas por ID exacto: ni homónimos ni cuotas de otras carteras.
-        const clienteSnap=await getDocFromServer(doc(db,'clientes',clienteEnfocadoId))
+        const clienteSnap=await reintentarConsulta(()=>getDocFromServer(doc(db,'clientes',clienteEnfocadoId)))
         if(!clienteSnap.exists()||(!esMaestro&&clienteSnap.data().comisionistaId!==usuarioAuth.uid))throw new Error('Cliente no disponible')
         if(solicitud!==cargaRef.current)return
-        setClienteEnfocado(clienteSnap.data())
-        const snapPrestamos=await getDocsFromServer(query(collection(db,'prestamos'),where('clienteId','==',clienteEnfocadoId)))
+        clienteConfirmado=clienteSnap.data()
+        setClienteEnfocado(clienteConfirmado)
+        const snapPrestamos=await reintentarConsulta(()=>getDocsFromServer(query(collection(db,'prestamos'),where('clienteId','==',clienteEnfocadoId))))
         const prestamos=snapPrestamos.docs.map(d=>({...d.data(),id:d.id}))
         const aprobados=prestamos.filter(p=>solicitudEstaAprobada(p)&&!p.renovado)
         const cronogramas={}
+        const opciones={clienteId:clienteEnfocadoId,uid:usuarioAuth.uid,esMaestro,prestamosVerificados:!snapPrestamos.metadata.fromCache&&!snapPrestamos.metadata.hasPendingWrites}
         await Promise.all(aprobados.map(async p=>{
           if(!esMaestro&&p.comisionistaId!==usuarioAuth.uid){cronogramas[p.id]={error:true};return}
           prestamosPorId[p.id]=p
           const baseCuotas=collection(db,'prestamos',p.id,'cuotas')
-          const snap=await getDocsFromServer(esMaestro?query(baseCuotas):query(baseCuotas,where('comisionistaId','==',usuarioAuth.uid)))
-          cronogramas[p.id]={cuotas:snap.docs.map(d=>({...d.data(),id:d.id,prestamoId:p.id}))}
+          const consulta=esMaestro?query(baseCuotas):query(baseCuotas,where('comisionistaId','==',usuarioAuth.uid))
+          let ultimoDisponible=null
+          for(let intento=0;intento<2;intento++){
+            if(solicitud!==cargaRef.current)return
+            try{
+              const snap=await getDocsFromServer(consulta)
+              cronogramas[p.id]={rutaConfirmada:true,fromCache:snap.metadata.fromCache||snap.metadata.hasPendingWrites,cuotas:snap.docs.map(d=>({...d.data(),id:d.id,prestamoId:d.data().prestamoId??p.id}))}
+              if(!cronogramas[p.id].fromCache)ultimoDisponible=cronogramas[p.id]
+              if(!motivoSaldoNoVerificado(p,cronogramas[p.id],hoy,opciones))break
+            }catch{cronogramas[p.id]=ultimoDisponible?{...ultimoDisponible,fromCache:true}:{error:true}}
+            if(intento===0)await new Promise(r=>setTimeout(r,500))
+          }
         }))
         if(solicitud!==cargaRef.current)return
-        setResumenEnfocado(resumirCobranzaCliente(prestamos,cronogramas,hoy,{clienteId:clienteEnfocadoId,uid:usuarioAuth.uid,esMaestro}))
-        pendientes=Object.values(cronogramas).flatMap(c=>c.cuotas||[]).filter(c=>c.estado===ESTADO_CUOTA.PENDIENTE&&c.clienteId===clienteEnfocadoId)
+        setResumenEnfocado(resumirCobranzaCliente(prestamos,cronogramas,hoy,opciones))
+        pendientes=Object.entries(cronogramas).flatMap(([id,c])=>c.fromCache||c.error?[]:(c.cuotas||[]).filter(q=>q.prestamoId===id)).filter(c=>c.estado===ESTADO_CUOTA.PENDIENTE&&c.clienteId===clienteEnfocadoId)
       }else{
         const snap=await getDocs(q)
         pendientes=snap.docs.map(d=>({...d.data(),id:d.id,prestamoId:d.ref.parent.parent?.id}))
@@ -155,9 +170,10 @@ export default function ChecklistDelDia({rapida=false}) {
       const cuotasDeHoy=candidatas.filter(c=>puedeCobrar(c,prestamosPorId[c.prestamoId],usuarioAuth.uid,esMaestro))
       const datosPorCliente={}
       await Promise.all([...new Set(cuotasDeHoy.map(c=>c.clienteId))].map(async id=>{
-        const s=await getDoc(doc(db,'clientes',id))
-        if(s.exists()){
-          const {nombre,dni,telefono}=s.data()
+        let datos=id===clienteEnfocadoId?clienteConfirmado:null
+        if(!datos){const s=await getDoc(doc(db,'clientes',id));if(s.exists())datos=s.data()}
+        if(datos){
+          const {nombre,dni,telefono}=datos
           datosPorCliente[id]={clienteNombre:nombre||'Cliente',clienteDni:dni,clienteTelefono:telefono}
         }
       }))
@@ -216,13 +232,13 @@ export default function ChecklistDelDia({rapida=false}) {
 
       <div className={rapida?"mx-auto max-w-lg px-4 py-3":"mx-auto max-w-lg px-4 py-5"}>
         {rapida&&buscador}
-        {clienteEnfocadoId&&!cargando&&!errorCarga&&resumenEnfocado&&!resumenEnfocado.listo&&items.length>0&&<p className="mb-2 rounded-lg bg-gold-soft p-2 text-xs font-bold text-gold">Saldo completo sin verificar.</p>}
+        {clienteEnfocadoId&&!cargando&&!errorCarga&&resumenEnfocado&&!resumenEnfocado.listo&&<div role="status" className="mb-2 rounded-xl border border-gold/20 bg-gold-soft p-3 text-xs text-gold"><div className="flex items-center justify-between gap-2"><p className="font-bold">Saldo pendiente de confirmar</p><button type="button" onClick={cargar} className="shrink-0 rounded-lg border border-gold/30 bg-surface px-2.5 py-1.5 font-bold">Reintentar</button></div><details className="mt-1"><summary className="cursor-pointer font-semibold">Ver motivo ({resumenEnfocado.incidencias.length})</summary><ul className="mt-2 space-y-1">{resumenEnfocado.incidencias.map((inc,i)=><li key={inc.prestamoId||i}>{inc.prestamoId?numeroVisible({numeroCliente:inc.numeroCliente})+' · ':''}{inc.motivo}</li>)}</ul></details></div>}
         {clienteEnfocadoId&&!cargando&&!errorCarga&&resumenEnfocado?.revision>0&&<p className="mb-2 rounded-lg bg-gold-soft p-2 text-xs font-bold text-gold">Pagos por verificar: {moneda(resumenEnfocado.revision)}</p>}
         {rapida&&!cargando&&!errorCarga&&items.length>0&&<div className="mb-3 grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-2 rounded-xl border border-line bg-surface p-2">
           <select aria-label="Filtrar cuotas por vencimiento" value={filtroMora} onChange={e=>setFiltroMora(e.target.value)} className="min-h-10 w-full min-w-0 rounded-lg border border-line bg-paper px-2 text-sm font-semibold text-ink focus-visible:outline-brand">
             {opcionesRapidas.map(([valor,label])=><option key={valor} value={valor}>{label} ({cantidades[valor]||0})</option>)}
           </select>
-          <div className="min-w-0 text-right"><p className="text-[11px] leading-tight text-ink-soft">{clienteEnfocadoId?'Disponible':'Saldo total'} · {items.length} cuotas</p><p className="money break-words text-sm font-extrabold leading-tight text-brand">{moneda(totalACobrar)}</p></div>
+          <div className="min-w-0 text-right"><p className="text-[11px] leading-tight text-ink-soft">{clienteEnfocadoId?(resumenEnfocado?.listo&&Math.round(resumenEnfocado.saldo*100)===Math.round(totalACobrar*100)?'Saldo total':'Disponible para cobrar'):'Saldo total'} · {items.length} cuotas</p><p className="money break-words text-sm font-extrabold leading-tight text-brand">{moneda(totalACobrar)}</p></div>
         </div>}
         {!rapida && !cargando && !errorCarga && items.length > 0 && (
           <div className="mb-5 rounded-2xl border border-brand/30 bg-brand-soft p-4 flex items-center justify-between">
