@@ -768,7 +768,7 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
       {editable && <button type="button" onClick={abrir} className="rounded-lg border border-line bg-paper px-3 py-1.5 text-xs font-semibold text-ink">✏️ Editar documentos</button>}
     </div>
     <div className="grid grid-cols-2 gap-3">
-      {[['DNI frente',cliente.dniFrenteUrl],['DNI reverso',cliente.dniReversoUrl]].map(([nombre,url])=><div key={nombre} className="min-w-0"><p className="mb-1 text-xs font-semibold text-ink-soft">{nombre}</p>{url ? <button type="button" onClick={()=>setVer({nombre,url})} className="block w-full"><img src={url} alt={nombre} loading="lazy" className="aspect-[4/3] w-full rounded-xl border border-line object-contain bg-paper"/></button> : <p className="rounded-xl border border-dashed border-line p-3 text-xs text-ink-soft">Sin imagen</p>}</div>)}
+      {[['DNI frente',cliente.dniFrenteUrl],['DNI reverso',cliente.dniReversoUrl]].map(([nombre,url])=><div key={nombre} className="min-w-0"><p className="mb-1 text-xs font-semibold text-ink-soft">{nombre}</p>{url ? <button type="button" onClick={()=>setVer({nombre,url,lado:nombre==='DNI frente'?'frente':'reverso'})} className="block w-full"><img src={url} alt={nombre} loading="lazy" className="aspect-[4/3] w-full rounded-xl border border-line object-contain bg-paper"/></button> : <p className="rounded-xl border border-dashed border-line p-3 text-xs text-ink-soft">Sin imagen</p>}</div>)}
     </div>
     <button type="button" onClick={abrir} className="w-full rounded-xl border border-brand/30 bg-brand-soft py-3 text-sm font-bold text-brand">📂 Galería de Firebase</button>
     {abierto && <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 sm:items-center sm:p-4">
@@ -804,43 +804,55 @@ function DocumentosCliente({ cliente, editable, onGuardado }) {
       </div>
     </div>}
     {paraRecortar&&<EditorFotosDocumento archivos={[paraRecortar]} onListo={fotos=>{setArchivo(fotos[0]);setSeleccion(null);setAviso('');setParaRecortar(null)}} onCancelar={()=>setParaRecortar(null)}/>}
-    {ver && <VisorDocumento key={ver.url} documento={ver} onCerrar={()=>setVer(null)}/>} 
+    {ver && <VisorDocumento key={ver.url} documento={ver} clienteId={cliente.id} onCerrar={()=>setVer(null)}/>} 
   </section>
 }
 
 
 // Descarga local del documento ya visible para el usuario autenticado.
 // No se crea otra copia en Firebase ni se comparte el enlace con terceros.
-function VisorDocumento({documento,onCerrar}){
+function VisorDocumento({documento,clienteId,onCerrar}){
+  const {usuarioAuth}=useAuth()
   const [estado,setEstado]=useState('listo')
+  const [error,setError]=useState('')
+  const [archivoDescarga,setArchivoDescarga]=useState(null)
+  useEffect(()=>()=>{if(archivoDescarga)URL.revokeObjectURL(archivoDescarga.url)},[archivoDescarga])
   async function descargar(){
     if(estado==='descargando')return
     setEstado('descargando')
+    setError('')
+    setArchivoDescarga(null)
     try{
-      const response=await fetch(documento.url,{cache:'no-store',credentials:'omit'})
-      if(!response.ok)throw new Error('No disponible')
+      const token=await usuarioAuth?.getIdToken()
+      if(!token)throw new Error('Inicia sesión nuevamente.')
+      const response=await fetch('/api/descargar-documento',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({clienteId,lado:documento.lado,ruta:documento.lado?undefined:documento.ruta})})
+      if(!response.ok){
+        const info=await response.json().catch(()=>null)
+        throw new Error(info?.error||'No se pudo descargar el documento.')
+      }
       const blob=await response.blob()
       const extensiones={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif'}
-      const ext=extensiones[blob.type.toLowerCase()]
+      const ext=extensiones[blob.type.toLowerCase().split(';')[0]]
       if(!ext||!blob.size)throw new Error('Imagen no disponible')
       const base=documento.nombre.replace(/\.[a-z0-9]+$/i,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,90)||'Documento'
       const url=URL.createObjectURL(blob)
+      const nombre=base+'.'+ext
+      setArchivoDescarga({url,nombre})
       const enlace=window.document.createElement('a')
-      enlace.href=url;enlace.download=base+'.'+ext
+      enlace.href=url;enlace.download=nombre
       window.document.body.appendChild(enlace)
       enlace.click()
       enlace.remove()
-      setTimeout(()=>URL.revokeObjectURL(url),60000)
       setEstado('solicitada')
-    }catch{setEstado('error')}
+    }catch(e){setError(e.message||'No se pudo descargar el documento.');setEstado('error')}
   }
   return <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 overflow-y-auto bg-black/90 p-4" role="dialog" aria-modal="true" aria-label={documento.nombre}>
     <div className="flex w-full max-w-3xl flex-wrap items-center justify-between gap-2 text-white"><span className="min-w-0 break-words text-sm font-bold">{documento.nombre}</span><button type="button" onClick={onCerrar} className="rounded-lg bg-white px-4 py-2 text-sm text-black">Cerrar ✕</button></div>
     <img src={documento.url} alt={documento.nombre} className="max-h-[65dvh] max-w-full object-contain"/>
     <div className="w-full max-w-sm space-y-2">
       <button type="button" onClick={descargar} disabled={estado==='descargando'} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-3 py-3 font-bold text-white disabled:opacity-60"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" strokeLinecap="round" strokeLinejoin="round"/></svg>{estado==='descargando'?'Preparando descarga…':'Guardar imagen'}</button>
-      {estado==='solicitada'&&<p role="status" className="text-center text-xs text-white">Descarga solicitada. Revisa Descargas de tu dispositivo.</p>}
-      {estado==='error'&&<div role="alert" className="space-y-2 rounded-lg bg-white p-3 text-sm text-black"><p>No se pudo descargar directamente. Abre la imagen y guárdala manteniéndola presionada en el celular o con clic derecho en la PC.</p><a href={documento.url} target="_blank" rel="noopener noreferrer" className="block rounded-lg bg-brand px-3 py-2 text-center font-bold text-white">Abrir imagen</a></div>}
+      {estado==='solicitada'&&archivoDescarga&&<div role="status" className="space-y-2 text-center text-xs text-white"><p>Imagen preparada. Revisa Descargas de tu dispositivo.</p><a href={archivoDescarga.url} download={archivoDescarga.nombre} className="block rounded-lg border border-white/50 px-3 py-2 font-semibold">Descargar nuevamente</a></div>}
+      {estado==='error'&&<div role="alert" className="space-y-2 rounded-lg bg-white p-3 text-sm text-black"><p className="font-semibold">{error}</p><p className="text-xs">Puedes reintentar o abrir la imagen y guardarla desde el navegador.</p><a href={documento.url} target="_blank" rel="noopener noreferrer" className="block rounded-lg bg-brand px-3 py-2 text-center font-bold text-white">Abrir imagen</a></div>}
     </div>
   </div>
 }
